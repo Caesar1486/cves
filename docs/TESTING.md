@@ -2,6 +2,15 @@
 
 所有结果出自本机实际运行，不是推演。模拟客户端是 Node 的 bedrock-protocol 3.59（1.16.201）；服务端是 Endstone 自带的 Linux BDS。
 
+## 2026-12-29 · CVStone 1.3.0 · 协议 2259 线格式回归
+
+| 项目 | 结果 |
+| --- | --- |
+| `tests/test_registry.py` | `ok=693 bad=0 skipped=43`，覆盖 291–2259 共 17 个协议版本 |
+| `tests/test_protocol_2259.py` | 8 项全过；用 `bedrock_protocol` 真实编码器核对 2259 Text / PlaySound / NetworkSettings / CommandRequest / CommandOutput / AddPlayer 骑乘字段 |
+| 2259 新增项 | Text 参数组 `queue` 剥离；PlaySound `Attach Options` 剥离；AddPlayer 骑乘方块 24 字节附加字段；CommandOutput `raw_message` 剥离；CommandRequest 版本串写 `latest` |
+| 真机 1.16.201 | 未做（本轮只跑协议编解码与现有模拟客户端基线） |
+
 ## 2026-12-25 · CVStone 1.2.0 / Endstone 0.11.16 / BDS 1.26.65
 
 | 项目 | 结果 |

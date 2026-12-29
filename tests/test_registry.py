@@ -18,9 +18,21 @@ SAMPLES = {
     "ChunkRadiusUpdatedPacket": {"radius": 8},
     "ResourcePackClientResponsePacket": {"status": 3, "pack_ids": ["a"]},
     "RequestNetworkSettingsPacket": {"protocol": 712},
+    "NetworkSettingsPacket": {"compression_threshold": 256, "compression_algorithm": 0,
+                              "throttle_enabled": True, "throttle_threshold": 5,
+                              "throttle_scalar": 1.5, "sctp_profile": 1},
+    "CommandRequestPacket": {"command": "/help", "origin": {"uuid": b"\x01" * 16, "request_id": "r"},
+                             "internal": False, "version": "latest"},
+    "CommandOutputPacket": {"origin": {"uuid": b"\x01" * 16, "request_id": "r"},
+                            "type": 1, "success_count": 1,
+                            "messages": [{"message_id": "cmd.help", "internal": False,
+                                          "params": ["a"], "raw_message": "raw"}],
+                            "data": None},
     "SetPlayerGameTypePacket": {"gamemode": 1},
     "LevelEventPacket": {"event": 2000, "pos": (1.0, 2.0, 3.0), "data": 0},
-    "PlaySoundPacket": {"sound": "x", "pos": (1, 64, 2), "volume": 1.0, "pitch": 1.0},
+    "PlaySoundPacket": {"sound": "x", "pos": (1, 64, 2), "volume": 1.0, "pitch": 1.0,
+                        "loop_count": 3, "bypass": True, "server_sound_handle": 12345,
+                        "playback_position": 0.25, "start_delay": 0.1, "attach_entity": None},
     "RespawnPacket": {"pos": (0.0, 64.0, 0.0), "state": 0},
     "ContainerClosePacket": {"id": 1, "server": False},
     "SetSpawnPositionPacket": {"type": 0, "pos": (0, 64, 0), "forced": True},
@@ -86,7 +98,8 @@ def run(versions):
                 bad += 1
                 print("MISMATCH", name, ver)
     print("ok=%d bad=%d skipped=%d" % (ok, bad, skipped))
+    return bad
 
 
 if __name__ == "__main__":
-    run([291, 313, 332, 361, 388, 407, 419, 428, 448, 527, 712, 786, 898, 1001, 2168, 2225, 2259])
+    sys.exit(1 if run([291, 313, 332, 361, 388, 407, 419, 428, 448, 527, 712, 786, 898, 1001, 2168, 2225, 2259]) else 0)

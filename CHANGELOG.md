@@ -3,6 +3,21 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-12-29
+
+### Added
+
+- `CommandRequestPacket` / `CommandOutputPacket` 双向编解码：1.16 客户端可发送命令并收到 1.26 服务端回显；2259 的 `raw_message` 字段在降级到 422 时剥离。
+- `NetworkSettingsPacket` 编解码：处理 554+ 压缩/节流字段与 2259 新增的 `sctp_profile` 字节。
+- `tests/test_protocol_2259.py`：用 `bedrock_protocol` 真实编码器验证 2259（1.26.71）Text/PlaySound/NetworkSettings/命令/骑乘乘客字段。
+
+### Fixed
+
+- `TextPacket` 按 685 / 898 / 924 / 2259 分段实现：685–897 的 filtered 必填字符串、898–923 的 Named 分类名表、924+ 的 Categorized 分组，以及 2259 参数组新增的 `queue` 布尔。
+- `PlaySoundPacket` 补齐 975+ 的循环次数、旁路检查、服务端声音句柄、播放位置、起始延迟和 2259 的 `Attach Options`。
+- `AddPlayerPacket` 解析 2259 骑乘方块时新增的 `BlockType(u64) + PackUUID(16B)`，骑乘玩家不再整包解码失败。
+- 回归脚本在出现字节不一致时返回非零退出码。
+
 ## [1.2.1] - 2026-12-25
 
 ### Changed

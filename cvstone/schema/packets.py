@@ -9,17 +9,37 @@ T_RAW, T_CHAT, T_TRANSLATION, T_POPUP, T_JUKEBOX, T_TIP, T_SYSTEM, T_WHISPER, T_
 T_ANNOUNCEMENT_JSON = 10
 T_JSON_ANNOUNCEMENT = 11
 
+# TextPacket 在 898–925 的 Categorized 格式里把类型分成三组；
+# 898–923 还会在类型前写分类名表，924 起只写组号。2259 起参数组末尾多一个 queue 布尔。
+_TEXT_GROUP = {0: 0, 5: 0, 6: 0, 9: 0, 10: 0, 11: 0, 1: 1, 7: 1, 8: 1, 2: 2, 3: 2, 4: 2}
+_TEXT_LABELS = {
+    0: ("raw", "tip", "systemMessage", "textObjectWhisper", "textObjectAnnouncement", "textObject"),
+    1: ("chat", "whisper", "announcement"),
+    2: ("translate", "popup", "jukeboxPopup"),
+}
 
-def text_decode(r: Reader, ver: int) -> dict:
-    if ver >= 685:
+
+def _text_tail_decode(r, ver):
+    if ver >= 898:
         needs = r.bool()
-        category = r.u8()
+        variant = r.u8()
+        if variant not in _TEXT_LABELS:
+            raise ValueError("未知文本分组 %d" % variant)
+        if ver < 924:
+            for _ in _TEXT_LABELS[variant]:
+                r.string()
         t = r.u8()
+        if _TEXT_GROUP.get(t) != variant:
+            raise ValueError("文本类型 %d 与分组 %d 不一致" % (t, variant))
+    elif ver >= 685:
+        t = r.u8()
+        needs = r.bool()
+        variant = 0
     else:
         t = r.u8()
         needs = r.bool()
-        category = 0
-    o = {"type": t, "needs_translation": needs, "category": category}
+        variant = 0
+    o = {"type": t, "needs_translation": needs, "category": variant}
     if t in (T_CHAT, T_WHISPER, T_ANNOUNCEMENT):
         o["source"] = r.string()
     if t in (T_RAW, T_TIP, T_SYSTEM, T_CHAT, T_WHISPER, T_ANNOUNCEMENT, T_ANNOUNCEMENT_JSON, T_JSON_ANNOUNCEMENT):
@@ -27,50 +47,67 @@ def text_decode(r: Reader, ver: int) -> dict:
     elif t in (T_TRANSLATION, T_POPUP, T_JUKEBOX):
         o["message"] = r.string()
         o["params"] = r.array("string")
+        if ver >= 2259:
+            o["queue"] = r.bool()
     else:
         raise ValueError("未知文本类型 %d" % t)
     o["xuid"] = r.string()
     o["platform"] = r.string()
-    if ver >= 685:
+    if ver >= 898:
         has_filtered = r.bool()
         o["filtered"] = r.string() if has_filtered else ""
+    elif ver >= 685:
+        # 685–897：filtered 是必填字符串，没有可选前缀。
+        o["filtered"] = r.string()
     return o
 
 
-def text_encode(w: Writer, o: dict, ver: int) -> None:
+def _text_tail_encode(w, o, ver):
     t = o["type"]
-    if ver >= 685:
-        # 1.26：needs_translation + category + type + 字段 + xuid/platform + filtered
+    if ver >= 898:
+        group = _TEXT_GROUP.get(t)
+        if group is None:
+            raise ValueError("未知文本类型 %d" % t)
         w.bool(o.get("needs_translation", False))
-        cat = o.get("category", 0)
-        if cat == 0 and t in (T_CHAT, T_WHISPER, T_ANNOUNCEMENT):
-            cat = 1
-        elif cat == 0 and t in (T_TRANSLATION, T_POPUP, T_JUKEBOX):
-            cat = 2
-        w.u8(cat)
+        w.u8(group)
+        if ver < 924:
+            for label in _TEXT_LABELS[group]:
+                w.string(label)
         w.u8(t)
     else:
-        # 1.16：type + needs_translation + 字段 + xuid/platform
-        if t == 11:
+        # 1.16 没有 TEXT_OBJECT_ANNOUNCEMENT(11)，降成 10 才能被 291–554 解析。
+        if t == T_JSON_ANNOUNCEMENT:
             t = T_ANNOUNCEMENT_JSON
         w.u8(t)
         w.bool(o.get("needs_translation", False))
-    if t in (T_CHAT, T_WHISPER, T_ANNOUNCEMENT):
+        group = _TEXT_GROUP.get(t, 0)
+    if group == 1:
         w.string(o.get("source", ""))
-    if t in (T_RAW, T_TIP, T_SYSTEM, T_CHAT, T_WHISPER, T_ANNOUNCEMENT, T_ANNOUNCEMENT_JSON, T_JSON_ANNOUNCEMENT):
         w.string(o.get("message", ""))
-    elif t in (T_TRANSLATION, T_POPUP, T_JUKEBOX):
+    elif group == 2:
         w.string(o.get("message", ""))
         w.array(w.string, list(o.get("params", [])))
+        if ver >= 2259:
+            w.bool(o.get("queue", False))
     else:
-        raise ValueError("未知文本类型 %d" % t)
+        w.string(o.get("message", ""))
     w.string(o.get("xuid", ""))
     w.string(o.get("platform", ""))
-    if ver >= 685:
+    if ver >= 898:
         filtered = o.get("filtered", "")
         w.bool(bool(filtered))
         if filtered:
             w.string(filtered)
+    elif ver >= 685:
+        w.string(o.get("filtered", ""))
+
+
+def text_decode(r: Reader, ver: int) -> dict:
+    return _text_tail_decode(r, ver)
+
+
+def text_encode(w: Writer, o: dict, ver: int) -> None:
+    _text_tail_encode(w, o, ver)
 
 
 def play_status_decode(r: Reader, ver: int) -> dict:
@@ -203,12 +240,52 @@ def level_event_encode(w, o, ver):
     w.varint(o["event"]); w.vec3(o["pos"]); w.varint(o["data"])
 
 
+def _read_optional(r, fn):
+    return fn() if r.bool() else None
+
+
+def _write_optional(w, fn, value):
+    if value is None:
+        w.bool(False)
+    else:
+        w.bool(True)
+        fn(value)
+
+
 def play_sound_decode(r, ver):
-    return {"sound": r.string(), "pos": r.blockpos(), "volume": r.f32(), "pitch": r.f32()}
+    o = {"sound": r.string(), "pos": r.blockpos(), "volume": r.f32(), "pitch": r.f32()}
+    if ver >= 975:
+        if 2168 <= ver < 2193:
+            o["loop_count"] = r.uvarint()
+        elif ver >= 2193:
+            o["loop_count"] = r.varint()
+            o["bypass"] = r.bool()
+        o["server_sound_handle"] = _read_optional(r, r.u64)
+    if ver >= 2193:
+        o["playback_position"] = _read_optional(r, r.f32)
+    if ver >= 2259:
+        o["start_delay"] = _read_optional(r, r.f32)
+        o["attach_entity"] = _read_optional(r, r.uvarlong)
+    return o
 
 
 def play_sound_encode(w, o, ver):
-    w.string(o["sound"]); w.blockpos(o["pos"]); w.f32(o["volume"]); w.f32(o["pitch"])
+    w.string(o["sound"])
+    w.blockpos(o["pos"])
+    w.f32(o["volume"])
+    w.f32(o["pitch"])
+    if ver >= 975:
+        if 2168 <= ver < 2193:
+            w.uvarint(int(o.get("loop_count", 0)))
+        elif ver >= 2193:
+            w.varint(int(o.get("loop_count", 0)))
+            w.bool(bool(o.get("bypass", False)))
+        _write_optional(w, w.u64, o.get("server_sound_handle"))
+    if ver >= 2193:
+        _write_optional(w, w.f32, o.get("playback_position"))
+    if ver >= 2259:
+        _write_optional(w, w.f32, o.get("start_delay"))
+        _write_optional(w, w.uvarlong, o.get("attach_entity"))
 
 
 def respawn_decode(r, ver):
@@ -805,11 +882,36 @@ def _read_links_modern(r):
     return out
 
 
-def _read_passenger(r):
+def _read_passenger(r, ver=0):
     if not r.bool():
         return None
-    r.blockpos(); r.vec3(); r.f32(); r.f32(); r.u8()
-    return True
+    p = {
+        "pos": r.blockpos(),
+        "vec": r.vec3(),
+        "f1": r.f32(),
+        "f2": r.f32(),
+        "u": r.u8(),
+    }
+    if ver >= 2259:
+        # 2259（1.26.70）骑乘方块时在姿态后补 BlockType(u64) + PackUUID(16B)。
+        p["block_type"] = r.u64()
+        p["pack_uuid"] = r.uuid()
+    return p
+
+
+def _write_passenger(w, p, ver=0):
+    if not p:
+        w.bool(False)
+        return
+    w.bool(True)
+    w.blockpos(p["pos"])
+    w.vec3(p["vec"])
+    w.f32(p["f1"])
+    w.f32(p["f2"])
+    w.u8(p["u"])
+    if ver >= 2259:
+        w.u64(p.get("block_type", 0))
+        w.uuid(p.get("pack_uuid", b"\x00" * 16))
 
 
 def add_player_decode(r, ver):
@@ -829,7 +931,7 @@ def add_player_decode(r, ver):
         o["command_perm"] = r.u8()
         _read_abilities(r)
         o["links"] = _read_links_modern(r)
-        _read_passenger(r)
+        o["passenger"] = _read_passenger(r, ver)
         o["device"] = r.string()
         o["device_os"] = r.i32() if r.i + 4 <= len(r.b) else 0
         return o
@@ -867,7 +969,8 @@ def add_player_encode(w, o, ver):
         for l in links:
             w.varlong(l["from"]); w.varlong(l["to"]); w.u8(l["type"])
             w.bool(l.get("immediate", False)); w.bool(l.get("rider_initiated", False)); w.f32(0.0)
-        w.bool(False); w.string(o.get("device", "")); w.i32(o.get("device_os", 0))
+        _write_passenger(w, o.get("passenger"), ver)
+        w.string(o.get("device", "")); w.i32(o.get("device_os", 0))
         return
     # 1.16.201 AddPlayer
     w.uuid(o["uuid"]); w.string(o["username"])
@@ -1051,6 +1154,140 @@ def player_action_encode(w, o, ver):
     w.varint(o["face"])
 
 
+_CMD_OUTPUT_TYPES = ("none", "lastoutput", "silent", "alloutput", "dataset")
+
+
+def _command_origin_decode(r, ver):
+    if ver >= 898:
+        return {"origin_name": r.string(), "uuid": r.uuid(), "request_id": r.string(), "player_id": r.i64()}
+    origin = r.uvarint()
+    o = {"origin": origin, "uuid": r.uuid(), "request_id": r.string(), "player_id": -1}
+    if origin in (3, 4):
+        o["player_id"] = r.varlong()
+    return o
+
+
+def _command_origin_encode(w, o, ver):
+    o = dict(o or {})
+    if ver >= 898:
+        w.string(o.get("origin_name", "player"))
+        w.uuid(o["uuid"])
+        w.string(o.get("request_id", ""))
+        w.i64(int(o.get("player_id", 0) or 0))
+    else:
+        origin = int(o.get("origin", 0))
+        w.uvarint(origin)
+        w.uuid(o["uuid"])
+        w.string(o.get("request_id", ""))
+        if origin in (3, 4):
+            w.varlong(int(o.get("player_id", 0) or 0))
+
+
+def command_request_decode(r, ver):
+    o = {"command": r.string(), "origin": _command_origin_decode(r, ver), "internal": r.bool()}
+    if ver >= 898:
+        o["version"] = r.string()
+    elif ver >= 567:
+        o["version_int"] = r.varint()
+        o["version"] = str(o["version_int"])
+    else:
+        o["version"] = "latest"
+    return o
+
+
+def command_request_encode(w, o, ver):
+    w.string(o.get("command", ""))
+    origin = dict(o.get("origin") or {})
+    if ver >= 898 and "origin_name" not in origin:
+        origin["origin_name"] = "player"
+    _command_origin_encode(w, origin, ver)
+    w.bool(bool(o.get("internal", False)))
+    if ver >= 898:
+        w.string(o.get("version") or "latest")
+    elif ver >= 567:
+        w.varint(int(o.get("version_int", 0)))
+
+
+def command_output_decode(r, ver):
+    origin = _command_origin_decode(r, ver)
+    msgs = []
+    if ver >= 898:
+        kind = r.string()
+        if kind not in _CMD_OUTPUT_TYPES:
+            raise ValueError("未知命令输出类型 %s" % kind)
+        out_type = _CMD_OUTPUT_TYPES.index(kind)
+        success = r.u32()
+        for _ in range(r.uvarint()):
+            msg = {"message_id": r.string(), "internal": r.bool(), "params": r.array("string")}
+            if ver >= 2259:
+                msg["raw_message"] = r.string() if r.bool() else None
+            msgs.append(msg)
+        data = r.string() if r.bool() else None
+    else:
+        out_type = r.u8()
+        success = r.uvarint()
+        for _ in range(r.uvarint()):
+            msgs.append({"internal": r.bool(), "message_id": r.string(), "params": r.array("string")})
+        data = r.string() if out_type == 4 else None
+    return {"origin": origin, "type": out_type, "success_count": success, "messages": msgs, "data": data}
+
+
+def command_output_encode(w, o, ver):
+    _command_origin_encode(w, o.get("origin") or {}, ver)
+    out_type = int(o.get("type", 0))
+    msgs = list(o.get("messages", []))
+    data = o.get("data")
+    if ver >= 898:
+        w.string(_CMD_OUTPUT_TYPES[out_type])
+        w.u32(int(o.get("success_count", 0)) & 0xFFFFFFFF)
+        w.uvarint(len(msgs))
+        for msg in msgs:
+            w.string(msg.get("message_id", ""))
+            w.bool(bool(msg.get("internal", False)))
+            w.array(w.string, list(msg.get("params", [])))
+            if ver >= 2259:
+                raw = msg.get("raw_message")
+                w.bool(raw is not None)
+                if raw is not None:
+                    w.string(raw)
+        w.bool(data is not None)
+        if data is not None:
+            w.string(data)
+    else:
+        w.u8(out_type)
+        w.uvarint(int(o.get("success_count", 0)))
+        w.uvarint(len(msgs))
+        for msg in msgs:
+            w.bool(bool(msg.get("internal", False)))
+            w.string(msg.get("message_id", ""))
+            w.array(w.string, list(msg.get("params", [])))
+        if out_type == 4 and data is not None:
+            w.string(data)
+
+
+def network_settings_decode(r, ver):
+    o = {"compression_threshold": r.u16()}
+    if ver >= 554:
+        o["compression_algorithm"] = r.u16()
+        o["throttle_enabled"] = r.bool()
+        o["throttle_threshold"] = r.u8()
+        o["throttle_scalar"] = r.f32()
+    if ver >= 2259:
+        o["sctp_profile"] = r.u8()
+    return o
+
+
+def network_settings_encode(w, o, ver):
+    w.u16(int(o.get("compression_threshold", 0)))
+    if ver >= 554:
+        w.u16(int(o.get("compression_algorithm", 0)))
+        w.bool(bool(o.get("throttle_enabled", False)))
+        w.u8(int(o.get("throttle_threshold", 0)))
+        w.f32(float(o.get("throttle_scalar", 0.0)))
+    if ver >= 2259:
+        w.u8(int(o.get("sctp_profile", 0)))
+
+
 def _unsupported_decode(r, ver):
     raise NotImplementedError("该包走专用合成逻辑")
 
@@ -1069,6 +1306,9 @@ REGISTRY = {
     "ChunkRadiusUpdatedPacket": {"id": 70, "decode": chunk_radius_decode, "encode": chunk_radius_encode},
     "ResourcePackClientResponsePacket": {"id": 8, "decode": rp_response_decode, "encode": rp_response_encode},
     "RequestNetworkSettingsPacket": {"id": 193, "decode": req_net_settings_decode, "encode": req_net_settings_encode},
+    "NetworkSettingsPacket": {"id": 143, "decode": network_settings_decode, "encode": network_settings_encode},
+    "CommandRequestPacket": {"id": 77, "decode": command_request_decode, "encode": command_request_encode},
+    "CommandOutputPacket": {"id": 79, "decode": command_output_decode, "encode": command_output_encode},
     "SetPlayerGameTypePacket": {"id": 62, "decode": game_type_decode, "encode": game_type_encode},
     "LevelEventPacket": {"id": 25, "decode": level_event_decode, "encode": level_event_encode},
     "PlaySoundPacket": {"id": 86, "decode": play_sound_decode, "encode": play_sound_encode},

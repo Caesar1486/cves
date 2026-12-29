@@ -2,27 +2,30 @@
 
 ![1.16.201 客户端经网关进服后的出生点地形](preview/spawn_topview.png)
 
-CVStone 是 Endstone 插件，给 BDS 1.26.65（协议 2225）加上 1.16.201（协议 422）客户端支持。1.16 客户端连 19140，1.26 客户端直连 19132。
+CVStone 是 Endstone 插件，让 1.16.201（协议 422）客户端接入 1.26.65（协议 2225）及更高版本的 BDS 服务端。1.16 客户端连 19140，1.26 客户端直连 19132。
+
+插件同时兼容 BDS 1.26.70 / 1.26.71（协议 2259）的线格式：Text 分组与 queue、PlaySound Attach Options、NetworkSettings SCTP、AddPlayer 骑乘方块附加字段、CommandRequest / CommandOutput 的 2259 字段都已处理。由于 BDS 1.26.70 起仅使用 NetherNet，1.16 客户端经网关接入仍需服务端开启 RakNet（Endstone 0.11.16 + BDS 1.26.65）。
 
 ## English
 
-CVStone is an Endstone plugin that adds Bedrock 1.16.201 (protocol 422) support to a 1.26.65 (protocol 2225) BDS server. Legacy clients connect to port 19140, served by [crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway), which the plugin downloads and starts on enable. 1.26 clients keep using 19132 directly.
+CVStone is an Endstone plugin that adds Bedrock 1.16.201 (protocol 422) support to BDS 1.26.65 (protocol 2225) and carries the wire-format fixes for the 2259 protocol used by 1.26.70/1.26.71. Legacy clients connect to port 19140 through [crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway); 1.26 clients keep using 19132 directly.
 
-The plugin translates game packets between 422 and 2225 (login, StartGame 419, resource packs, text / player / entity packets), rebuilds v8 sub-chunks from the live world, and handles block breaking forwarded by the gateway. Codecs are in `schema/packets.py`; architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); design notes in [docs/DECISIONS.md](docs/DECISIONS.md).
+The plugin translates game packets between 422 and the server protocol (login, StartGame 419, resource packs, text / player / entity / command packets), rebuilds v8 sub-chunks from the live world, and handles block breaking forwarded by the gateway. Codecs are in `schema/packets.py`; architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); design notes in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 [![Build Check](https://github.com/Caesar1486/cvstone/actions/workflows/ci.yml/badge.svg)](https://github.com/Caesar1486/cvstone/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Caesar1486/cvstone)](https://github.com/Caesar1486/cvstone/releases)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Endstone](https://img.shields.io/badge/Endstone-0.11.x-lightgrey.svg)
-![BDS](https://img.shields.io/badge/BDS-1.26.65-lightgrey.svg)
+![BDS](https://img.shields.io/badge/BDS-1.26.65%20%7C%201.26.71-lightgrey.svg)
 
 ## 支持的版本
 
 | 客户端版本 | 协议 | 状态 |
 | --- | --- | --- |
-| 1.26.65 | 2225 | 服务端原生，直连 19132，不翻译 |
+| 1.26.71 / 1.26.70 | 2259 | 插件可加载启用；2259 线格式已处理并测试，1.16 链路仍受 NetherNet 限制见下 |
+| 1.26.65 / 1.26.60 | 2225 | 服务端原生或经网关：登录、StartGame 419、资源包、地形 v8、Text / AddPlayer / SetEntityData / Disconnect、经网关挖掘 |
 | 1.21.20 – 1.26.60 | 712 – 2225 | 框架和大部分包已覆盖，缺的按需要补 |
-| 1.16.201 | 422 | 登录、StartGame 419、资源包、地形 v8、Text / AddPlayer / SetEntityData / Disconnect、经网关挖掘 |
+| 1.16.201 | 422 | 登录、StartGame 419、资源包、地形 v8、Text / AddPlayer / SetEntityData / Disconnect、命令请求与回显、经网关挖掘 |
 | 1.16.100 | 419 | 和 422 共用 StartGame 419 |
 | 1.13.0 | 388 | 搁置 |
 | 1.12.0 | 361 | 搁置 |
@@ -38,7 +41,7 @@ The plugin translates game packets between 422 and 2225 (login, StartGame 419, r
 ```
 
 - 网关负责 RakNet 10 ↔ 11，把 1.16 的 `player_action` 合成 1.26 的 `PlayerAuthInput`，把 Login 的协议号写成 422。仓库：[crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway)。
-- 插件负责 422 ⇄ 2225 的包翻译、地形重编码，以及挖方块。
+- 插件负责 422 ⇄ 服务端协议（2225/2259）的包翻译、地形重编码，以及挖方块。
 
 ## 运行环境
 
@@ -67,7 +70,7 @@ pip install endstone==0.11.16
 
 # wheel 在 GitHub Releases：https://github.com/Caesar1486/cvstone/releases
 # bedrock-protocol>=0.5.1 是它的依赖，pip 会一起装
-pip install endstone_cvstone-1.2.1-py3-none-any.whl
+pip install endstone_cvstone-1.3.0-py3-none-any.whl
 
 # 第一次启动会把 BDS 1.26.65 下载到 ~/server
 endstone -s ~/server -y
@@ -164,7 +167,7 @@ release = "v1.1.3"     # 从网关仓库拉哪个 Release
 
 ```bash
 pip wheel . --no-deps -w dist
-# dist/endstone_cvstone-1.2.1-py3-none-any.whl
+# dist/endstone_cvstone-1.3.0-py3-none-any.whl
 ```
 
 ## 回归测试

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "endstone-cvstone"
-version = "1.2.1"
-description = "Endstone 跨版本协议支持：把旧版 Bedrock 客户端翻译到 1.26 服务端协议，当前只维护 1.16.201（422）"
+version = "1.3.0"
+description = "Endstone 跨版本协议支持：把 1.16.201 及现代 Bedrock 客户端翻译到 1.26 服务端协议（2225/2259）"
 requires-python = ">=3.12"
 dependencies = ["bedrock-protocol>=0.5.1"]
 readme = "README.md"

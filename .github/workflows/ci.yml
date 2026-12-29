@@ -24,5 +24,8 @@ jobs:
       - name: Packet round-trip
         run: python tests/test_registry.py
 
+      - name: Protocol 2259 regression
+        run: python tests/test_protocol_2259.py
+
       - name: Build wheel
         run: pip wheel . --no-deps -w dist
