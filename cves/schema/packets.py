@@ -1175,6 +1175,7 @@ def start_game_419(data: bytes, info: dict | None = None) -> bytes:
     if gamemode not in (0, 1, 2, 3, 4, 6):
         gamemode = 0
     w = Writer()
+    w.blockpos_version = 419
     w.varlong(h["eid"]); w.uvarlong(h["rid"]); w.varint(gamemode)
     w.vec3(pos); w.vec2(h["rot"])
 
@@ -1541,6 +1542,8 @@ def start_game_modern(data: bytes, info: dict | None = None, target_ver: int = 4
     if gamemode not in (0, 1, 2, 3, 4, 6):
         gamemode = 0
     w = Writer()
+    # BlockCoordinates.y 在 1.26.10（944）起改成 zigzag32；StartGame 的 spawn_position 按目标协议编码。
+    w.blockpos_version = ver
     w.varlong(h["eid"]); w.uvarlong(h["rid"]); w.varint(gamemode)
     w.vec3(pos); w.vec2(h["rot"])
 

@@ -3,6 +3,12 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.6] - 2026-12-30
+
+### Fixed
+
+- `StartGame` 的 `spawn_position` 按目标协议编码 `BlockCoordinates.y`：1.26.10（944）起 y 改为 zigzag32，1.26.60 客户端经网关接入时不再因出生点 y 解码成一半而导致玩家被放到异常高度。
+
 ## [1.4.5] - 2026-12-30
 
 ### Fixed
