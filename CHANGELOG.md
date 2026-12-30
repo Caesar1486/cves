@@ -3,14 +3,26 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.1] - 2026-12-30
+
+### Changed
+
+- 对外名称由 CVStone 改为 CVES（Endstone 缩写 ES），Python 包改为 `endstone-cves`，模块和配置目录改为 `cves` / `plugins/cves/`，仓库地址同步改为 `github.com/Caesar1486/cves`。
+
+### Fixed
+
+- `ResourcePackClientResponsePacket` 的 1.26 新布局只在协议 ≥ 2168 时启用，1.21.130（898）继续使用旧版 `u8 + u16` 布局。
+- 网关认证包序列化器和反序列化器改为按 `upstream_version` 创建，不再写死 1.26.60；1.21.130、26.45、26.52 这类旧版 BDS 也能收到与自身版本匹配的 `PlayerAuthInput`。
+- 网关修复新旧版本资源包响应状态映射：旧版 BDS 透传 `have_all_packs → completed`，1.26 客户端连旧版 BDS 时把 `completed` 映射为旧版枚举值 4。
+
 ## [1.4.0] - 2026-12-30
 
 ### Added
 
-- 客户端协议覆盖扩到 1.16.201–1.26.70（协议 422–2259），新增 `cvstone/versions.py` 作为协议与版本名、网关版本映射的唯一来源。
+- 客户端协议覆盖扩到 1.16.201–1.26.70（协议 422–2259），新增 `cves/versions.py` 作为协议与版本名、网关版本映射的唯一来源。
 - `AvailableCommandsPacket(76)` 1.26 → 422–2259 全版本编解码：flags、权限、枚举值宽度、chained subcommands、suffixes、参数 `value_type` / `enum_type` 按目标协议重写；未知 `value_type` 降级为 `string`，低版本源端按对应编号表归一化。
 - `CommandRequestPacket` / `CommandOutputPacket` 跨版本双向转换覆盖新字段和输出类型名差异。
-- 内置网关运行时 `cvstone/gateway_runtime/`（`proxy.js`、`package.json`），启用时复制到插件目录，不再依赖 GitHub Release 下载；网关的 `downstream_version`、`upstream_version`、`login_protocol` 由服务端协议计算。
+- 内置网关运行时 `cves/gateway_runtime/`（`proxy.js`、`package.json`），启用时复制到插件目录，不再依赖 GitHub Release 下载；网关的 `downstream_version`、`upstream_version`、`login_protocol` 由服务端协议计算。
 - `tests/test_commands.py`：命令包全版本自往返、未知 value_type 降级、低版本源端归一化、ItemV4 空物品、AddPlayer 1.26.65 抓包回归。
 - `tests/data/addplayer_2225.bin`：真实 BDS 1.26.65 AddPlayer 抓包样本。
 
@@ -53,7 +65,7 @@
 
 ### Changed
 
-- 发行包名改为 `endstone-cvstone`（Endstone 0.11.18 起要求发行包名是 `endstone-<入口名>`，旧名 `cvstone` 会被拒绝加载）。import 名 `cvstone`、数据目录、命令、权限都没变。
+- 发行包名改为 `endstone-cves`（Endstone 0.11.18 起要求发行包名是 `endstone-<入口名>`，旧名 `cves` 会被拒绝加载）。import 名 `cves`、数据目录、命令、权限都没变。
 - Python 支持 3.12 – 3.14，补上 3.13 / 3.14 分类；三个版本都跑过 `tests/test_registry.py`。
 - 支持范围写到 Endstone 0.11.18 / BDS 1.26.71：插件能在 0.11.18 上加载并启用。BDS 1.26.70 起服务端只走 NetherNet（19132 是 HTTP 信令 + WebRTC），网关回连 19132 的 RakNet 连不上，1.16 客户端那条链路仍要服务端开 RakNet（Endstone 0.11.16 + BDS 1.26.65）。
 - 内置网关默认拉 v1.1.2。
@@ -65,13 +77,13 @@
 
 ## [1.1.1] - 2026-12-25
 
-- 命令改为 `/cv`（权限 `cvstone.command.cv`），数据目录 `plugins/cvstone/`，环境变量 `CVSTONE_SERVER_ROOT`。升级前把 `plugins/crossversion/config.toml` 复制到 `plugins/cvstone/`。
+- 命令改为 `/cv`（权限 `cves.command.cv`），数据目录 `plugins/cves/`，环境变量 `CVSTONE_SERVER_ROOT`。升级前把 `plugins/crossversion/config.toml` 复制到 `plugins/cves/`。
 
 ## [1.1.0] - 2026-12-24
 
 ### Added
 
-- 内置网关：插件启用时从 [crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway) 的 Release 下载源码到 `plugins/cvstone/gateway/`，自动 `npm install` 并在 `listen_port`（默认 19140）拉起 `node proxy.js`；卸载时停止。19140 已有服务时跳过。
+- 内置网关：插件启用时从 [crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway) 的 Release 下载源码到 `plugins/cves/gateway/`，自动 `npm install` 并在 `listen_port`（默认 19140）拉起 `node proxy.js`；卸载时停止。19140 已有服务时跳过。
 - 配置新增 `[gateway]`：`auto_launch`、`listen_port`、`upstream_port`、`release`（默认 `v1.1.1`）。
 - `gateway.py`：下载 zip、检查 Node/npm、写网关 `config.json`、启动后检查进程是否存活并记录 `gateway.out` 尾部。
 

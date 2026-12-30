@@ -1,6 +1,6 @@
-# CVStone
+# CVES
 
-CVStone 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.201–1.26.70（协议 422–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
+CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.201–1.26.70（协议 422–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
 
 当前版本 1.4.0，真机测试服务端为 Endstone 0.11.16 + BDS 1.26.65（协议 2225）。插件按 `server.protocol_version` 配置源协议，不把 2225 写死在登录和 StartGame 流程里。
 
@@ -18,7 +18,7 @@ CVStone 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：
 | 1.17.0 – 1.17.40 | 440 – 475 | 网关接入，矩阵测试通过 |
 | 1.16.201 – 1.16.220 | 422 – 431 | 网关接入，矩阵测试通过 |
 
-客户端版本表和协议号在 `cvstone/versions.py`，可用 `min_protocol` / `max_protocol` 限定处理区间。
+客户端版本表和协议号在 `cves/versions.py`，可用 `min_protocol` / `max_protocol` 限定处理区间。
 
 ## 服务端协议适配
 
@@ -30,13 +30,13 @@ CVStone 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：
 ## 工作方式
 
 ```
-1.16.201 – 1.26.51 客户端 ──19140──> 内置 crossversion-raknet-gateway ──19132──> BDS + Endstone + CVStone
+1.16.201 – 1.26.51 客户端 ──19140──> 内置 crossversion-raknet-gateway ──19132──> BDS + Endstone + CVES
 1.26.60 / 1.26.70 客户端 ─────────────────── 19132 ─────────────────────────> 同上
 ```
 
-- 网关源码内嵌在 `cvstone/gateway_runtime/`（`proxy.js` + `package.json`），启用时复制到 `plugins/cvstone/gateway/` 并执行 `npm install`，不再依赖 GitHub Release 下载。
+- 网关源码内嵌在 `cves/gateway_runtime/`（`proxy.js` + `package.json`），启用时复制到 `plugins/cves/gateway/` 并执行 `npm install`，不再依赖 GitHub Release 下载。
 - 网关负责 RakNet 握手、Login 协议号替换，把旧客户端输入伪装成 1.26 的 `PlayerAuthInput`。
-- CVStone 负责服务端协议 ⇄ 客户端协议的双向包翻译、StartGame 重写、地形 v8 重编码、命令表翻译和网关挖掘转发。
+- CVES 负责服务端协议 ⇄ 客户端协议的双向包翻译、StartGame 重写、地形 v8 重编码、命令表翻译和网关挖掘转发。
 
 ## 运行环境
 
@@ -54,19 +54,19 @@ CVStone 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：
 python3 -m venv ~/esproj/.venv
 source ~/esproj/.venv/bin/activate
 pip install endstone==0.11.16
-pip install endstone_cvstone-1.4.0-py3-none-any.whl
+pip install endstone_cves-1.4.0-py3-none-any.whl
 endstone -s ~/server -y
 ```
 
 启动日志出现下面这一行即加载成功，括号里的协议号随服务端变化：
 
 ```
-[cvstone] CVStone 已启用：服务端 26.65（协议 2225 / 翻译目标 2225），支持 291–2259，模式 translate
+[cves] CVES 已启用：服务端 26.65（协议 2225 / 翻译目标 2225），支持 291–2259，模式 translate
 ```
 
 ## 配置
 
-首次启动生成 `plugins/cvstone/config.toml`，示例见 `config.example.toml`。
+首次启动生成 `plugins/cves/config.toml`，示例见 `config.example.toml`。
 
 ```toml
 [general]
@@ -136,7 +136,7 @@ python tests/test_commands.py   # test_commands ok
 ## 项目结构
 
 ```
-cvstone/
+cves/
   plugin.py            事件入口、会话、命令、挖掘转发
   translator.py        按 (src, dst, 包名) 调度翻译
   versions.py          协议 ↔ 版本表、网关常量

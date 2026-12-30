@@ -3,10 +3,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cvstone.commands.available import decode_available_commands, encode_available_commands
-from cvstone.primitives import Reader, Writer
-from cvstone.schema.packets import REGISTRY
-from cvstone.versions import CLIENT_VERSIONS
+from cves.commands.available import decode_available_commands, encode_available_commands
+from cves.primitives import Reader, Writer
+from cves.schema.packets import REGISTRY
+from cves.versions import CLIENT_VERSIONS
 
 
 def _sample_commands():
@@ -127,7 +127,7 @@ def test_low_source_value_type_normalization():
 
 def test_itemv4_empty_has_extra_prefix():
     # ItemV4 的 extra 即使物品为空也带一个长度前缀 0。
-    from cvstone.schema.items import item_decode, item_encode
+    from cves.schema.items import item_decode, item_encode
     w = Writer()
     w.i16(0); w.u16(0); w.varint(0); w.bool(False); w.uvarint(0); w.uvarint(0)
     w.u8(7)
@@ -145,7 +145,7 @@ def test_itemv4_empty_has_extra_prefix():
 
 def test_add_player_1_26_65_metadata_abilities():
     from pathlib import Path
-    from cvstone.schema.packets import add_player_decode, add_player_encode
+    from cves.schema.packets import add_player_decode, add_player_encode
     raw = (Path(__file__).parent / "data" / "addplayer_2225.bin").read_bytes()
     r = Reader(raw); r.blockpos_version = 2225
     o = add_player_decode(r, 2225)

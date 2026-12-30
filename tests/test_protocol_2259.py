@@ -12,9 +12,9 @@ import uuid
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from cvstone.primitives import Reader, Writer
-from cvstone.schema import packets as pk
-from cvstone.translator import translate
+from cves.primitives import Reader, Writer
+from cves.schema import packets as pk
+from cves.translator import translate
 
 
 def _mod(ver):

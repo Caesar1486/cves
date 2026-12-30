@@ -198,7 +198,7 @@ def rp_response_decode(r: Reader, ver: int) -> dict:
 def rp_response_encode(w: Writer, o: dict, ver: int) -> None:
     status = int(o["status"])
     ids = list(o.get("pack_ids", []))
-    if ver >= 800:
+    if ver >= 2168:
         # 1.26: varint status + lowercase status name; pack ids only for send_packs
         if status in (3, 4):
             status = 3

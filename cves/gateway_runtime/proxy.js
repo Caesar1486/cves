@@ -41,8 +41,6 @@ const PROTO_TO_VERSION = {}
 for (const [name, proto] of Object.entries(Versions)) if (!(proto in PROTO_TO_VERSION)) PROTO_TO_VERSION[proto] = name
 function versionForProtocol (proto) { return PROTO_TO_VERSION[Number(proto)] || null }
 
-const authSerializer126 = createSerializer('1.26.60')
-const authDeserializer126 = createDeserializer('1.26.60')
 function makeAuth (self, opts) {
   // 内部统一用客户端（1.16）坐标系：_pos 由 move_player 直接写入，spawn 初值也换算成客户端坐标。
   let cpos = self._pos ? { x: self._pos.x, y: self._pos.y, z: self._pos.z } : null
@@ -73,7 +71,7 @@ function makeAuth (self, opts) {
     raw_move_vector: { x: 0, z: 0 }
   }
   try {
-    const buf = authSerializer126.createPacketBuffer({ name: 'player_auth_input', params })
+    const buf = authSerializer.createPacketBuffer({ name: 'player_auth_input', params })
     self.upstream?.sendBuffer(buf, true)
     // auth 每 50ms 一次，逐条落盘一天能写几百 MB；没有方块动作时一秒最多记一条
     const now = Date.now()
@@ -89,6 +87,11 @@ function makeAuth (self, opts) {
 const ROOT = __dirname
 const cfgPath = process.env.GATEWAY_CONFIG || path.join(ROOT, 'config.json')
 const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+// 上游认证包必须按上游服务端版本（即 BDS 版本）序列化，不能写死 1.26.60。
+const upstreamVersion = cfg.upstream_version || '1.26.60'
+const upstreamProtocol = Number(Versions[upstreamVersion] || 2225)
+const authSerializer = createSerializer(upstreamVersion)
+const upstreamDeserializer = createDeserializer(upstreamVersion)
 if (!cfg.gateway_enabled) {
   console.log('[gateway] gateway_enabled=false，退出')
   process.exit(0)
@@ -220,8 +223,19 @@ class GatewayPlayer extends RelayPlayer {
         if (p.tick != null) this._tick = Number(p.tick)
         return
       }
-      if (name === 'resource_pack_client_response') {
+      if (name === 'resource_pack_client_response' && upstreamProtocol >= 2168) {
+        // 1.26.40 起 status 3 表示 completed（布局也变了），老客户端回包不能原样透传。
         this.upstream?.queue('resource_pack_client_response', { response_status: 3, resourcepackids: [] })
+        return
+      }
+      if (name === 'resource_pack_client_response' && (this._protocol || 0) >= 2168) {
+        // 新客户端 -> 旧服务端：把 1.26 的 0/1/2/3 映射回旧版 1/2/3/4。
+        const rawStatus = p.response_status
+        const legacyMap = { refused: 1, send_packs: 2, have_all_packs: 3, completed: 4, none: 0 }
+        const legacyStatus = typeof rawStatus === 'string'
+          ? (legacyMap[rawStatus] ?? 0)
+          : ({ 0: 1, 1: 2, 2: 3, 3: 4 }[Number(rawStatus)] ?? 0)
+        this.upstream?.queue('resource_pack_client_response', { response_status: legacyStatus, resourcepackids: p.resourcepackids || [] })
         return
       }
       // 1.16 的移动/动作在 1.26 服务端已改走 PlayerAuthInput；网关只做传输层映射，
@@ -250,7 +264,7 @@ class GatewayPlayer extends RelayPlayer {
 
   readUpstream (packet) {
     try {
-      const d = this.deserializer.parsePacketBuffer(packet)
+      const d = upstreamDeserializer.parsePacketBuffer(packet)
       if (d.data.name === 'start_game') {
         const p = d.data.params
         this._rid = Number(p.runtime_entity_id)
@@ -267,17 +281,13 @@ class GatewayPlayer extends RelayPlayer {
         // 1.16 的 set_local_player_as_initialized 不能直接透传给 1.26；
         // 用 1.26 serializer 补一个，否则 BDS 不进入可交互状态，动作会被静默忽略。
         try {
-          const buf = authSerializer126.createPacketBuffer({ name: 'set_local_player_as_initialized', params: { runtime_entity_id: Number(p.runtime_entity_id) } })
+          const buf = authSerializer.createPacketBuffer({ name: 'set_local_player_as_initialized', params: { runtime_entity_id: Number(p.runtime_entity_id) } })
           this.upstream?.sendBuffer(buf, true)
           logLine({ event: 'auth_initialized', address: this.connection.address, rid: Number(p.runtime_entity_id) })
         } catch (e) { logLine({ event: 'auth_init_error', address: this.connection.address, error: String(e) }) }
         logLine({ event: 'auth_start_game', address: this.connection.address, pos: this._pos, tick: this._tick })
         if (this._authTimer) clearInterval(this._authTimer)
         this._authTimer = setInterval(() => this._pumpAuth(), 50)
-      }
-      if (d.data.name === 'resource_pack_stack') {
-        this.upstream?.queue('resource_pack_client_response', { response_status: 4, resourcepackids: [] })
-        return
       }
     } catch (e) { /* drop unparsable, never kill the relay */ }
     try { return super.readUpstream(packet) } catch (e) { /* isolate */ }

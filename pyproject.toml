@@ -3,15 +3,15 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "endstone-cvstone"
-version = "1.4.0"
+name = "endstone-cves"
+version = "1.4.1"
 description = "Endstone 跨版本协议支持：把 1.16.201 及现代 Bedrock 客户端翻译到 1.26 服务端协议（2225/2259）"
 requires-python = ">=3.12"
 dependencies = ["bedrock-protocol>=0.5.1"]
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Caesar1486" }]
-keywords = ["endstone", "minecraft", "bedrock", "cvstone", "crossversion", "protocol", "bds"]
+keywords = ["endstone", "minecraft", "bedrock", "cves", "crossversion", "protocol", "bds"]
 classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3.12",
@@ -21,13 +21,13 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Caesar1486/cvstone"
-Source = "https://github.com/Caesar1486/cvstone"
-Issues = "https://github.com/Caesar1486/cvstone/issues"
-Changelog = "https://github.com/Caesar1486/cvstone/blob/master/CHANGELOG.md"
+Homepage = "https://github.com/Caesar1486/cves"
+Source = "https://github.com/Caesar1486/cves"
+Issues = "https://github.com/Caesar1486/cves/issues"
+Changelog = "https://github.com/Caesar1486/cves/blob/master/CHANGELOG.md"
 
 [project.entry-points."endstone"]
-cvstone = "cvstone:Bootstrap"
+cves = "cves:Bootstrap"
 
 [tool.hatch.build.targets.wheel]
-packages = ["cvstone"]
+packages = ["cves"]
