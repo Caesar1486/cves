@@ -1,65 +1,52 @@
 # CVStone
 
-![1.16.201 客户端经网关进服后的出生点地形](preview/spawn_topview.png)
+CVStone 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.201–1.26.70（协议 422–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
 
-CVStone 是 Endstone 插件，让 1.16.201（协议 422）客户端接入 1.26.65（协议 2225）及更高版本的 BDS 服务端。1.16 客户端连 19140，1.26 客户端直连 19132。
+当前版本 1.4.0，真机测试服务端为 Endstone 0.11.16 + BDS 1.26.65（协议 2225）。插件按 `server.protocol_version` 配置源协议，不把 2225 写死在登录和 StartGame 流程里。
 
-插件同时兼容 BDS 1.26.70 / 1.26.71（协议 2259）的线格式：Text 分组与 queue、PlaySound Attach Options、NetworkSettings SCTP、AddPlayer 骑乘方块附加字段、CommandRequest / CommandOutput 的 2259 字段都已处理。由于 BDS 1.26.70 起仅使用 NetherNet，1.16 客户端经网关接入仍需服务端开启 RakNet（Endstone 0.11.16 + BDS 1.26.65）。
+## 支持的客户端
 
-## English
-
-CVStone is an Endstone plugin that adds Bedrock 1.16.201 (protocol 422) support to BDS 1.26.65 (protocol 2225) and carries the wire-format fixes for the 2259 protocol used by 1.26.70/1.26.71. Legacy clients connect to port 19140 through [crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway); 1.26 clients keep using 19132 directly.
-
-The plugin translates game packets between 422 and the server protocol (login, StartGame 419, resource packs, text / player / entity / command packets), rebuilds v8 sub-chunks from the live world, and handles block breaking forwarded by the gateway. Codecs are in `schema/packets.py`; architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); design notes in [docs/DECISIONS.md](docs/DECISIONS.md).
-
-[![Build Check](https://github.com/Caesar1486/cvstone/actions/workflows/ci.yml/badge.svg)](https://github.com/Caesar1486/cvstone/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Caesar1486/cvstone)](https://github.com/Caesar1486/cvstone/releases)
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Endstone](https://img.shields.io/badge/Endstone-0.11.x-lightgrey.svg)
-![BDS](https://img.shields.io/badge/BDS-1.26.65%20%7C%201.26.71-lightgrey.svg)
-
-## 支持的版本
-
-| 客户端版本 | 协议 | 状态 |
+| 客户端 | 协议 | 状态 |
 | --- | --- | --- |
-| 1.26.71 / 1.26.70 | 2259 | 插件可加载启用；2259 线格式已处理并测试，1.16 链路仍受 NetherNet 限制见下 |
-| 1.26.65 / 1.26.60 | 2225 | 服务端原生或经网关：登录、StartGame 419、资源包、地形 v8、Text / AddPlayer / SetEntityData / Disconnect、经网关挖掘 |
-| 1.21.20 – 1.26.60 | 712 – 2225 | 框架和大部分包已覆盖，缺的按需要补 |
-| 1.16.201 | 422 | 登录、StartGame 419、资源包、地形 v8、Text / AddPlayer / SetEntityData / Disconnect、命令请求与回显、经网关挖掘 |
-| 1.16.100 | 419 | 和 422 共用 StartGame 419 |
-| 1.13.0 | 388 | 搁置 |
-| 1.12.0 | 361 | 搁置 |
-| 1.7.0 – 1.11.0 | 291 – 360 | 搁置 |
+| 1.26.70 | 2259 | 网关接入，矩阵测试通过 |
+| 1.26.60 / 1.26.65 | 2225 | 网关或直连，矩阵测试通过 |
+| 1.26.0 – 1.26.51 | 924 – 2193 | 网关接入，矩阵测试通过 |
+| 1.21.0 – 1.21.130 | 685 – 898 | 网关接入，矩阵测试通过 |
+| 1.20.0 – 1.20.80 | 589 – 686 | 网关接入，矩阵测试通过 |
+| 1.19.1 – 1.19.80 | 527 – 589 | 网关接入，矩阵测试通过 |
+| 1.18.0 – 1.18.30 | 475 – 503 | 网关接入，矩阵测试通过 |
+| 1.17.0 – 1.17.40 | 440 – 475 | 网关接入，矩阵测试通过 |
+| 1.16.201 – 1.16.220 | 422 – 431 | 网关接入，矩阵测试通过 |
 
-插件只接管 `min_protocol`–`max_protocol` 区间内的客户端，区间外不动。
+客户端版本表和协议号在 `cvstone/versions.py`，可用 `min_protocol` / `max_protocol` 限定处理区间。
+
+## 服务端协议适配
+
+插件启用时读取 Endstone 的 `server.protocol_version`，交给 `CODEC.configure()`，出站翻译的源协议、入站翻译的目标协议和 StartGame 解析都使用这个值；网关配置里的 `upstream_version` 由 `nearest_release(server_protocol)` 计算。
+
+- 已实机验证：BDS 1.26.65 / 协议 2225。
+- 按服务端协议分支的 schema、`value_type` 编号表（422/428/503/527/582/975 段）、BlockCoordinates 等字段规则都在代码里；低版本 BDS 的完整启动和进服流程尚未逐版本实机验收，升级前请先在对应服务端上跑一遍 `tests/` 和 `matrix_test.py`。
 
 ## 工作方式
 
 ```
-1.16.201 客户端 ──19140──> crossversion-raknet-gateway ──19132──> BDS 1.26.65 + Endstone + 本插件
-1.26 客户端 ─────────────────────── 19132 ──────────────────────> 同上
+1.16.201 – 1.26.51 客户端 ──19140──> 内置 crossversion-raknet-gateway ──19132──> BDS + Endstone + CVStone
+1.26.60 / 1.26.70 客户端 ─────────────────── 19132 ─────────────────────────> 同上
 ```
 
-- 网关负责 RakNet 10 ↔ 11，把 1.16 的 `player_action` 合成 1.26 的 `PlayerAuthInput`，把 Login 的协议号写成 422。仓库：[crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway)。
-- 插件负责 422 ⇄ 服务端协议（2225/2259）的包翻译、地形重编码，以及挖方块。
+- 网关源码内嵌在 `cvstone/gateway_runtime/`（`proxy.js` + `package.json`），启用时复制到 `plugins/cvstone/gateway/` 并执行 `npm install`，不再依赖 GitHub Release 下载。
+- 网关负责 RakNet 握手、Login 协议号替换，把旧客户端输入伪装成 1.26 的 `PlayerAuthInput`。
+- CVStone 负责服务端协议 ⇄ 客户端协议的双向包翻译、StartGame 重写、地形 v8 重编码、命令表翻译和网关挖掘转发。
 
 ## 运行环境
 
 | 项目 | 要求 |
 | --- | --- |
-| Python | 3.12 – 3.14（`bedrock-protocol` 要求 ≥ 3.12，3.11 装不上） |
+| Python | 3.12 – 3.14 |
 | Endstone | 0.11.16（BDS 1.26.65，协议 2225） |
 | Node.js | 22+（内置网关用） |
 
-| Endstone | 对应 BDS | 协议 | 状态 |
-| --- | --- | --- | --- |
-| 0.11.16 | 1.26.65 | 2225 | 1.16 链路完整可用 |
-| 0.11.17 | 1.26.70 | 2259 | 插件能加载启用；1.16 链路见下 |
-| 0.11.18 | 1.26.71 | 2259 | 插件能加载启用；1.16 链路见下 |
-
-Endstone 0.11.18 上插件能加载、启用、翻译包（已实测），但 BDS 1.26.70 起服务端只走 NetherNet：19132 上是 HTTP 信令 + WebRTC，不再收 RakNet。网关回连 19132 走 RakNet，连不上，所以 1.16 客户端那条链路目前要服务端开着 RakNet（Endstone 0.11.16 + BDS 1.26.65，`server.properties` 里 `transport=raknet`）。
-
-Endstone 0.11.18 还要求发行包名是 `endstone-<入口名>`，所以 1.2.0 起 wheel 叫 `endstone_cvstone-<版本>-py3-none-any.whl`，入口点名仍是 `cvstone`。
+1.26.70/1.26.71 的 BDS 只提供 NetherNet 传输，插件逻辑能加载，但网关回连 19132 的 RakNet 链路需要服务端保持 RakNet（Endstone 0.11.16 + BDS 1.26.65，`transport=raknet`）。
 
 ## 安装
 
@@ -67,150 +54,104 @@ Endstone 0.11.18 还要求发行包名是 `endstone-<入口名>`，所以 1.2.0 
 python3 -m venv ~/esproj/.venv
 source ~/esproj/.venv/bin/activate
 pip install endstone==0.11.16
-
-# wheel 在 GitHub Releases：https://github.com/Caesar1486/cvstone/releases
-# bedrock-protocol>=0.5.1 是它的依赖，pip 会一起装
-pip install endstone_cvstone-1.3.0-py3-none-any.whl
-
-# 第一次启动会把 BDS 1.26.65 下载到 ~/server
+pip install endstone_cvstone-1.4.0-py3-none-any.whl
 endstone -s ~/server -y
 ```
 
-启动日志里出现这行就是装好了：
+启动日志出现下面这一行即加载成功，括号里的协议号随服务端变化：
 
 ```
 [cvstone] CVStone 已启用：服务端 26.65（协议 2225 / 翻译目标 2225），支持 291–2259，模式 translate
 ```
 
-插件靠 `[project.entry-points."endstone"]` 注册，不用改 `plugin.json`。
-
-**网关不用手动装。** 插件启用时会从 [crossversion-raknet-gateway](https://github.com/Caesar1486/crossversion-raknet-gateway) 的 Release 下载网关源码到 `plugins/cvstone/gateway/`，`npm install`，然后在 19140 端口起 `node proxy.js`。需要机器上有 Node.js 22+；PATH 里找不到时会继续看 `/opt/nodejs/*/bin/node`、`~/.nvm/versions/node/*/bin/node` 等常见位置，也可以用环境变量 `CVSTONE_NODE` 指定。找不到的话日志会提示一行，旧客户端就先连不上，照网关仓库的 README 手动装一个也行。19140 已经有网关在跑时，插件不会再起第二个。
-
-测 1.16 链路时用的 `~/server/server.properties`：
-
-```properties
-server-port=19132
-online-mode=false
-compression-threshold=1
-server-authoritative-movement-strict=false
-player-position-acceptance-threshold=0.5
-transport=raknet
-```
-
 ## 配置
 
-首次启动会在 `plugins/cvstone/config.toml` 生成默认配置，也可以在仓库根目录复制 `config.example.toml`。
+首次启动生成 `plugins/cvstone/config.toml`，示例见 `config.example.toml`。
 
 ```toml
 [general]
 enabled = true
-mode = "translate"       # translate = 实际翻译；monitor = 只统计不改包
+mode = "translate"        # translate / monitor
 min_protocol = 291
 max_protocol = 2259
 
 [behavior]
-passthrough_on_error = true   # 收包翻译失败时放行
-drop_unsupported = true       # 发不出去的包丢弃
+passthrough_on_error = true
+drop_unsupported = true
 
 [log]
-log_unknown = true            # 每个（协议, 包）只提示一次
+log_unknown = true
 
 [gateway]
-auto_launch = true     # 启用时自动拉起网关（需要 Node.js 22+）
-listen_port = 19140    # 旧客户端连的端口
-upstream_port = 0      # 0 = 用服务端自己的端口
-release = "v1.1.3"     # 从网关仓库拉哪个 Release
+auto_launch = true
+listen_port = 19140
+upstream_port = 0         # 0 = 服务端自身端口
+release = "v1.1.3"        # 仅内置 gateway_runtime 缺失时的下载兜底
+meta_url = ""
 ```
 
-改完用 `/cv reload` 或重启服务端。
+修改后执行 `/cv reload` 或重启服务端。
 
 ## 命令
 
 | 命令 | 作用 |
 | --- | --- |
 | `/cv` / `/cv stats` | 收发、翻译、丢弃统计 |
-| `/cv on` | 切到 translate 模式 |
-| `/cv off` | 切到 monitor 模式（只统计） |
-| `/cv reload` | 重载 `config.toml` |
-| `/cv probe` | 加载出生点区块并采样方块表（调试） |
+| `/cv on` / `/cv off` | 切换 translate / monitor |
+| `/cv reload` | 重载配置 |
+| `/cv probe` | 采样出生点方块表 |
 
-## 运行期文件
+## 命令系统
 
-都在 `plugins/cvstone/` 下：
+- `AvailableCommandsPacket(76)`：把服务端 1.26 命令树完整解码，按客户端协议重写 flags 宽度、权限字段、枚举值宽度（1 字节 / 2 字节 / 4 字节）、`chained_subcommands` 和 `chained_subcommand_values`、suffixes 以及参数 `value_type` / `enum_type`。
+- 1.26 服务端实际下发的参数 `value_type` 有 200 多个编号，其中很多不在旧版协议表里；插件先把以源协议编号解码，再映射到目标协议语义表，未知编号降级为 `string`，不会把旧客户端不认识的编号原样塞进包里。
+- `CommandRequestPacket`、`CommandOutputPacket` 支持 422–2259 双向转换，包括 1.26 的 `version` 字段和 1.21.130+ 的字符串布局，旧版本输出类型 `all` / `data_set` 兼容新名字 `alloutput` / `dataset`。
+- 所有协议版本的 `AvailableCommandsPacket` 输出都经过 Node `bedrock-protocol` 的真实 schema 反序列化校验（92 条命令 / 270 个枚举）。
 
-- `block_cache.json`：运行时方块 ID → 名字 / 状态缓存。
-- `traffic.log`：按包记录收发与动作，最多 600 行。
-- `unknown_packets.log`：客户端能收到但插件没有 schema 的包，`协议<TAB>包ID`。
-- `gateway/`：插件下载的网关，`config.json` 由插件写入，`connections.log` / `gateway.out` 是网关的运行日志。
+## 测试
 
-## 1.16 地形
+```bash
+python tests/test_registry.py   # ok=676 bad=0 skipped=44
+python tests/test_commands.py   # test_commands ok
+```
 
-1.16.201 的世界高度是 0–255，BDS 26.65 是 -64–319。区块重编码时把 BDS 每列方块搬到 `y + 64`：取该列最高固体方块和下面 8 格的真实方块，按 1.16 的 v8 子区块写下去，更深处补石头。草、沙、水、石头、深板岩这些方块名都来自服务端当前世界。转换失败，或者调色板里出现 1.16 不认识的方块状态时，这个区块回退成全空气占位块。
+`matrix_test.py` 用 `bedrock-protocol` 模拟 1.16.201–1.26.70 共 56 个协议版本，经网关 19140 依次进服，检查 join、StartGame、区块包和玩家位置。2026-12-30 在 Endstone 0.11.16 + BDS 1.26.65 上跑完 56/56 通过，结果见 `docs/matrix-1.4.0.txt`。
 
-## 1.16 包覆盖
+## 已修复的关键兼容点
 
-针对 422 客户端补了这几个下行包：
-
-- `TextPacket(9)`：1.26 的 `needs_translation / category / type / … / filtered_message` 与 1.16 的 `type / needs_translation / …` 双向转换。
-- `AddPlayerPacket(12)`：解析 1.26 的 `ItemV4`、`EntityProperties`、`AbilityLayers`、`Links`、`PassengerOfBlockData`，再按 1.16 编码。
-- `SetEntityDataPacket(39)`：支持 1.26 的 `legacy_type`、`EntityProperties` 和 `tick`。
-- `DisconnectPacket(5)`：1.26 的 `reason / hide / message / filtered_message` 转成 1.16 的 `hide / message`。
+- StartGame：1.21.60（776）起不再写 `itemstates`；各版本 level info、block properties、实验项和 gamerules 按目标协议重写。
+- ItemV4：1.26.40（2168）起使用 `i16 network_id + u16 count + varint metadata + bool has_stack_id + varint block_runtime_id + 长度前缀 extra`，空物品也写 extra 长度前缀。
+- AddPlayer：AbilityLayers 在 1.21.60（776）增加 `vertical_fly_speed`；1.26.60 增加 `passenger_of_block`；1.26.40 起 DeviceOS 为 optionalOnRemaining。
+- EntityMetadata：1.26.40（2168）起每项带 `legacy_type` 字节；flags / flags_extended 按 zigzag64 读取。
+- MovePlayer：1.26.40（2168）起 teleport 前带 bool 存在位；`player_location(326)` 转 `MovePlayer(19)` 的预编码包带防重入标记，避免二次翻译。
+- Link：1.21.20（712）起带 `angular_velocity`。
+- Text / Disconnect / PlaySound / NetworkSettings / CommandRequest / CommandOutput 的 2259 字段。
 
 ## 已知限制
 
-- 1.16 的 `PlayerAction` 直接发给 BDS 会被 1.26 的输入校验以 `kicked_for_exploit(56)` 断开，所以得走网关 19140 → 19132，由网关合成 `PlayerAuthInput`。插件收到带 `block_action` 的 `PlayerAuthInput` 后先校验距离（> 6 格拒绝），再执行破坏并生成掉落物。
-- 区块光照没有真实数据：天空光填 15，方块光填 0。
-- 实体、物品栏、命令表这些包还在补；旧客户端遇到没 schema 的下行包会丢弃。
-- 真机 1.16.201 的验收（挖方块、捡掉落物、走动）还没做，测试用的是 bedrock-protocol 模拟客户端，记录在 [docs/TESTING.md](docs/TESTING.md)。
-
-## 从源码构建
-
-```bash
-pip wheel . --no-deps -w dist
-# dist/endstone_cvstone-1.3.0-py3-none-any.whl
-```
-
-## 回归测试
-
-```bash
-python tests/test_registry.py
-```
-
-把 `REGISTRY` 里的包在 17 个协议版本上 `encode → decode → encode`，字节必须一致。期望输出 `ok=642 bad=0 skipped=43`。
+- 目前只真机验证了 1.26.65 服务端（协议 2225）的完整进服流程和 56 个客户端协议矩阵；旧版 BDS 服务端尚未逐版本实机验收。
+- 区块光照仍是占位值（天空光 15，方块光 0）；洞穴与深处地形用石头填充。
+- 未写 schema 的下行包按 `drop_unsupported` 丢弃并记录到 `unknown_packets.log`。
 
 ## 项目结构
 
 ```
 cvstone/
-  plugin.py            Endstone 入口：事件、会话、dig、命令
+  plugin.py            事件入口、会话、命令、挖掘转发
   translator.py        按 (src, dst, 包名) 调度翻译
-  gateway.py           内置网关：下载、npm install、拉起 / 停止
-  codec.py             服务端 2225 schema（登录包、网关 AuthInput）
-  blocks.py            运行时方块表：rid → name / state116
-  terrain.py           用 BDS 真实方块数据生成 1.16 v8 区块
-  primitives.py        Reader / Writer 原语
-  rules.py             字段名拷贝覆盖不到的包，逐包规则
-  config.py            config.toml 读写
-  pack_install.py      内置资源包安装
-  packs/               三档资源包（legacy / mid / modern）
-  schema/
-    packets.py         所有包的 decode / encode 与 REGISTRY
-    levelchunk.py      v8 ↔ v1 子区块转换
-    items.py           ItemV4 ↔ 1.16 ItemStack
-    legacy_ids.py      方块名 → 1.16 数值 ID
-    block_ids_116.json 1.16 状态表
-tests/test_registry.py 包级自往返
-tools/                 资源包生成脚本
-docs/                  ARCHITECTURE.md / DECISIONS.md / TESTING.md
-preview/               截图
-.github/workflows/     CI
+  versions.py          协议 ↔ 版本表、网关常量
+  gateway.py           内置网关启动与配置
+  gateway_runtime/     内嵌 proxy.js / package.json
+  commands/available.py AvailableCommands 跨版本编解码
+  schema/packets.py    所有包的 decode / encode 与 REGISTRY
+  schema/items.py      Item / ItemV4
+  schema/levelchunk.py 子区块转换
+  blocks.py            方块运行时表
+tests/
+  test_registry.py     包级自往返
+  test_commands.py     命令包、ItemV4、AddPlayer 回归
+  data/                抓包回归样本
 ```
-
-## 文档
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/DECISIONS.md](docs/DECISIONS.md)
-- [docs/TESTING.md](docs/TESTING.md)
 
 ## 许可
 

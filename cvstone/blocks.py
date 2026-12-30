@@ -407,6 +407,56 @@ class RuntimeBlocks:
         key = ALIAS.get(key, key)
         return int(_STATE116.get(key, 5899))
 
+    # ---------------------------------------------------------- 1.16.210–1.21.x
+    _STATE_MAPS = {}
+
+    @classmethod
+    def _state_map(cls, ver):
+        """读取某协议版本的 方块名 -> 默认 state id 表（canonical_block_states 生成）。"""
+        ver = int(ver)
+        if ver in cls._STATE_MAPS:
+            return cls._STATE_MAPS[ver]
+        root = Path(__file__).parent / 'schema' / 'block_states'
+        avail = sorted(int(p.stem[1:]) for p in root.glob('v*.json'))
+        use = max((v for v in avail if v <= ver), default=None)
+        table = {}
+        if use is not None:
+            try:
+                table = json.loads((root / ('v%d.json' % use)).read_text(encoding='utf-8'))
+            except Exception:
+                table = {}
+        cls._STATE_MAPS[ver] = table
+        return table
+
+    def state_for(self, rid, ver):
+        """现代 runtime id -> 目标协议版本的方块 state id。"""
+        ver = int(ver)
+        if ver < 428:
+            return self.state116(rid)
+        table = self._state_map(ver)
+        info = self.by_rid.get(int(rid) & 0xFFFFFFFF)
+        if not info:
+            return -1
+        key = str(info[0]).split(":")[-1]
+        sid = table.get(key)
+        if sid is None:
+            sid = table.get(ALIAS.get(key, key))
+        if sid is None:
+            return -1
+        return int(sid)
+
+    def fallback_state(self, ver):
+        if int(ver) < 428:
+            return 5899
+        table = self._state_map(ver)
+        for name in ("stone", "deepslate", "cobblestone"):
+            if name in table:
+                return int(table[name])
+        return 0
+
+    def rid_to_state(self, ver):
+        return {rid: self.state_for(rid, ver) for rid in self.by_rid}
+
     def rid_to_state116(self):
         return {rid: self.state116(rid) for rid in self.by_rid}
 

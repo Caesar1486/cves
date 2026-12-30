@@ -20,6 +20,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .versions import GATEWAY_DOWNSTREAM_VERSION, GATEWAY_LOGIN_PROTOCOL, nearest_release
+
 GATEWAY_REPO = "Caesar1486/crossversion-raknet-gateway"
 ZIP_NAME = "crossversion-raknet-gateway-{version}.zip"
 ZIP_URL = "https://github.com/" + GATEWAY_REPO + "/releases/download/{release}/{zip_name}"
@@ -102,12 +104,13 @@ def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
 
 
 class GatewayLauncher:
-    def __init__(self, data_folder: Path, log, upstream_port: int, cfg) -> None:
+    def __init__(self, data_folder: Path, log, upstream_port: int, cfg, server_protocol: int = 2225) -> None:
         self.data_folder = Path(data_folder)
         self.gateway_dir = self.data_folder / "gateway"
         self.log = log
         self.upstream_port = upstream_port
         self.cfg = cfg
+        self.server_protocol = int(server_protocol)
         self.proc: subprocess.Popen | None = None
         self._thread: threading.Thread | None = None
 
@@ -152,6 +155,12 @@ class GatewayLauncher:
             self.log(f"网关启动失败 {type(exc).__name__}: {exc}")
 
     def _ensure_files(self) -> None:
+        bundled = Path(__file__).with_name("gateway_runtime")
+        if (bundled / "proxy.js").exists():
+            self.gateway_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(bundled / "proxy.js", self.gateway_dir / "proxy.js")
+            shutil.copy2(bundled / "package.json", self.gateway_dir / "package.json")
+            return
         if (self.gateway_dir / "proxy.js").exists():
             return
         release = self.cfg.gateway_release
@@ -206,9 +215,9 @@ class GatewayLauncher:
             "listen_port": self.cfg.gateway_listen_port,
             "upstream_host": "127.0.0.1",
             "upstream_port": port,
-            "downstream_version": "1.16.201",
-            "upstream_version": "1.26.60",
-            "login_protocol": 422,
+            "downstream_version": GATEWAY_DOWNSTREAM_VERSION,
+            "upstream_version": nearest_release(self.server_protocol),
+            "login_protocol": GATEWAY_LOGIN_PROTOCOL,
             "auto_restart": False,
             "log_file": "connections.log",
             "verbose": False,

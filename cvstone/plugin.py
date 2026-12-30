@@ -1,6 +1,7 @@
 """插件主体：配置、事件钩子、统计与命令。"""
 
 import json
+import struct
 import time
 import urllib.request
 from collections import defaultdict
@@ -20,7 +21,68 @@ from .config import Config
 from .gateway import GatewayLauncher
 from .primitives import Reader, Writer
 from .schema.packets import REGISTRY, move_player_encode, start_game_header
+from . import translator as translator_mod
 from .translator import has_schema, packet_name, translate
+from .versions import CLIENT_VERSIONS
+
+
+def _read_level_spawn_xz(path: Path):
+    """读取基岩版 level.dat（8 字节头 + 小端 NBT）里的 SpawnX / SpawnZ。"""
+    try:
+        raw = path.read_bytes()
+        i = 8
+        def rd(fmt):
+            nonlocal i
+            v = struct.unpack_from(fmt, raw, i)[0]
+            i += struct.calcsize(fmt)
+            return v
+        def nstr():
+            nonlocal i
+            n = rd("<H")
+            s = raw[i:i + n].decode("utf-8", "replace")
+            i += n
+            return s
+        found = {}
+        def payload(t, name=""):
+            nonlocal i
+            if t == 1:
+                i += 1
+            elif t == 2:
+                i += 2
+            elif t == 3:
+                v = rd("<i")
+                if name in ("SpawnX", "SpawnZ"):
+                    found[name] = v
+            elif t == 4:
+                i += 8
+            elif t == 5:
+                i += 4
+            elif t == 6:
+                i += 8
+            elif t == 7:
+                n = rd("<i"); i += max(0, n)
+            elif t == 8:
+                n = rd("<H"); i += n
+            elif t == 9:
+                et = rd("<B"); n = rd("<i")
+                for _ in range(n):
+                    payload(et)
+            elif t == 10:
+                while True:
+                    tt = rd("<B")
+                    if tt == 0:
+                        break
+                    payload(tt, nstr())
+            elif t == 11:
+                n = rd("<i"); i += 4 * n
+            elif t == 12:
+                n = rd("<i"); i += 8 * n
+        rd("<B"); nstr(); payload(10)
+        if "SpawnX" in found and "SpawnZ" in found:
+            return int(found["SpawnX"]), int(found["SpawnZ"])
+    except Exception:
+        pass
+    return None
 
 REQUEST_NETWORK_SETTINGS = 193
 LOGIN = 1
@@ -57,7 +119,7 @@ class Stats:
 class Bootstrap(Plugin):
     api_version = "0.11"
     prefix = "cvstone"
-    description = "跨版本协议支持：把 1.21.20–1.26.71 的客户端翻译到当前服务端协议"
+    description = "跨版本协议支持：把 1.16.201–1.26.70 的客户端翻译到当前服务端协议"
     authors = ["忧渊"]
     website = "https://github.com/Caesar1486"
 
@@ -88,6 +150,7 @@ class Bootstrap(Plugin):
         self._spawn: tuple[int, int, int] | None = None
         self._spawn_key: tuple[int, int] | None = None
         self._player_rids: dict[str, int] = {}
+        self._pre_translated_sends: set[tuple[str, int, bytes]] = set()
         self._gateway: GatewayLauncher | None = None
 
     # ---------------------------------------------------------------- 生命周期
@@ -99,6 +162,16 @@ class Bootstrap(Plugin):
         CODEC.configure(int(self.server.protocol_version))
         self.blocks = RuntimeBlocks(self.server, self.data_folder / "block_cache.json")
         self.level_info = {"level_id": "Bedrock level", "level_name": "Endstone Server", "spawn": (0, 64, 0)}
+        try:
+            cache = json.loads((self.data_folder / "spawn.json").read_text(encoding="utf-8"))
+            key = tuple(int(v) for v in cache["key"])
+            spawn = tuple(int(v) for v in cache["spawn"])
+            if len(key) == 2 and len(spawn) == 3:
+                self._spawn_key = (key[0], key[1])
+                self._spawn = (spawn[0], spawn[1], spawn[2])
+                self.level_info["spawn"] = self._spawn
+        except Exception:
+            pass
         try:
             level = self.server.level
             self.level_info["level_id"] = level.name
@@ -113,10 +186,24 @@ class Bootstrap(Plugin):
         # 让出生点附近常驻加载，否则 StartGame 阶段 get_block_at 全是 air。
         def _load_spawn_area():
             try:
-                ok = self.server.dispatch_command(self.server.command_sender, "tickingarea add -32 0 -80 0 0 0 cvspawn")
-                self.logger.info(f"[spawn] tickingarea add -> {ok} level_time={self.server.level.time}")
+                world_name = self.level_info.get("level_name") or "Bedrock level"
+                data_root = self.data_folder.parent.parent
+                sxz = _read_level_spawn_xz(data_root / "worlds" / world_name / "level.dat")
+                if sxz is None:
+                    self.logger.info("[spawn] level.dat 里没读到 SpawnX/SpawnZ，跳过预加载")
+                    return
+                x, z = sxz
+                try:
+                    self.server.dispatch_command(self.server.command_sender, "tickingarea remove cvspawn")
+                except Exception:
+                    pass
+                ok = self.server.dispatch_command(
+                    self.server.command_sender,
+                    f"tickingarea add {x - 16} -64 {z - 16} {x + 16} 320 {z + 16} cvspawn",
+                )
+                self.logger.info(f"[spawn] 预加载出生点区域 ({x},{z}) -> {ok} level_time={self.server.level.time}")
             except Exception as exc:
-                self.logger.info(f"[spawn] tickingarea 失败 {type(exc).__name__}: {exc}")
+                self.logger.info(f"[spawn] 预加载出生点失败 {type(exc).__name__}: {exc}")
         self.server.scheduler.run_task(self, _load_spawn_area, delay=0)
 
         def _restore_test_hole():
@@ -154,7 +241,7 @@ class Bootstrap(Plugin):
         if self.cfg.gateway_auto_launch:
             try:
                 upstream_port = int(getattr(self.server, "port", 19132) or 19132)
-                self._gateway = GatewayLauncher(self.data_folder, self.logger.info, upstream_port, self.cfg)
+                self._gateway = GatewayLauncher(self.data_folder, self.logger.info, upstream_port, self.cfg, int(self.server.protocol_version))
                 self._gateway.start_async()
             except Exception as exc:
                 self.logger.info(f"内置网关初始化失败 {type(exc).__name__}: {exc}")
@@ -257,12 +344,7 @@ class Bootstrap(Plugin):
         return True
 
     # ---------------------------------------------------------------- 会话跟踪
-    CLIENT_VERSIONS = {
-        291: "1.7.0", 313: "1.9.0", 332: "1.10.0", 340: "1.11.0", 354: "1.11.0",
-        361: "1.12.0", 388: "1.13.0", 389: "1.13.0", 390: "1.13.0", 407: "1.16.0",
-        408: "1.16.0", 419: "1.16.100", 422: "1.16.201", 431: "1.16.210", 440: "1.16.220",
-        554: "1.19.30", 712: "1.21.20", 2225: "1.26.65", 2259: "1.26.71",
-    }
+    CLIENT_VERSIONS = CLIENT_VERSIONS
 
     def _gateway_protocol(self, address: str) -> int | None:
         base = getattr(self.cfg, "gateway_meta_url", "")
@@ -373,9 +455,14 @@ class Bootstrap(Plugin):
             return
 
         protocol = self.sessions.get(address)
-        if protocol is None or protocol == CODEC.server_protocol:
+        if protocol is None:
             return
         if self.cfg.mode != "translate":
+            return
+        # 1.26.40（2168）起 ResourcePackClientResponse 改成 varint 状态 + 状态名 + 可选包列表，
+        # 网关合成的回包已按这个格式写好，直接放给 BDS；2168 以下的旧格式仍走下面的翻译。
+        if packet_id == 8 and protocol >= 2168:
+            self._traffic(protocol, packet_id, "ResourcePackClientResponsePacket", len(payload), "in-pass")
             return
         # 网关已把 1.16 的 move_player/player_action 换成 1.26 的 PlayerAuthInput，
         # 这个包是 1.26 结构，不能再按 422 schema 解一遍；直接放给 BDS。
@@ -401,7 +488,7 @@ class Bootstrap(Plugin):
         if result is None:
             self.stats.failures[f"in:{packet_id}"] += 1
             self._warn_once(protocol, packet_id, "升级失败")
-            if protocol < 431 and packet_id != 4:
+            if protocol < 818 and packet_id != 4:
                 event.cancel()
                 self.stats.dropped_in += 1
                 self._traffic(protocol, packet_id, name, len(payload), "in-fail-drop")
@@ -538,6 +625,9 @@ class Bootstrap(Plugin):
             x = int(h["pos"][0] // 1)
             z = int(h["pos"][2] // 1)
             key = (x, z)
+            if self._spawn is not None and self._spawn_key == key:
+                self.level_info["spawn"] = self._spawn
+                return
             if self.blocks is None:
                 return
             dim = self.blocks.dimension(0)
@@ -556,6 +646,12 @@ class Bootstrap(Plugin):
             self._spawn = spawn
             self._spawn_key = key
             self.level_info["spawn"] = spawn
+            try:
+                (self.data_folder / "spawn.json").write_text(
+                    json.dumps({"key": [x, z], "spawn": [spawn[0], spawn[1], spawn[2]]}), encoding="utf-8"
+                )
+            except Exception:
+                pass
             self.logger.info(f"[spawn] 服务端 x/z=({x},{z}) 地面 y={ground} -> 1.16 脚部 y={ground + 65} spawn={spawn} tick={self.level_info['tick']}")
         except Exception as exc:
             self.logger.info(f"[spawn] 扫描失败 {type(exc).__name__}: {exc}")
@@ -588,11 +684,15 @@ class Bootstrap(Plugin):
                 "tick": 0,
             }
             w = Writer()
-            move_player_encode(w, obj, 422)
+            move_player_encode(w, obj, self.sessions.get(address, 422))
             player = self._player_for_address(address)
             if player is None:
                 return False
-            player.send_packet(19, w.getvalue())
+            payload = bytes(w.getvalue())
+            # send_packet 会再次触发 PacketSendEvent，标记已按目标协议编码好的包，
+            # 避免又把 1.16 的 MovePlayer 当成 1.26 源包二次翻译。
+            self._pre_translated_sends.add((address, 19, payload))
+            player.send_packet(19, payload)
             self.logger.info(f"[move] player_location -> MovePlayer(19) pos={pos} rid={rid}")
             self._traffic(protocol=422, packet_id=326, name="PlayerLocationPacket", size=len(event.payload), action="to-move-player")
             return True
@@ -608,17 +708,39 @@ class Bootstrap(Plugin):
         self.stats.packets_out += 1
         address = str(event.address)
         protocol = self.sessions.get(address)
-        if protocol is None or protocol == CODEC.server_protocol:
+        if protocol is None:
+            return
+        pname = packet_name(event.packet_id, protocol)
+        key = (address, int(event.packet_id), bytes(event.payload))
+        if key in self._pre_translated_sends:
+            self._pre_translated_sends.discard(key)
+            return
+        if protocol == CODEC.server_protocol:
+            # 服务端 1.26.65 的原始 StartGame 在空存档里会把玩家 y 写成 32769.6，
+            # 同协议客户端也要重写一次 StartGame，把位置拉回真实地面。
+            if event.packet_id == 11 and self.cfg.mode == "translate":
+                try:
+                    h = start_game_header(event.payload)
+                    self._player_rids[address] = int(h["rid"])
+                    self._sync_spawn_from_start_game(event.payload, address)
+                    info = dict(self.level_info)
+                    info["version"] = self._client_version(protocol)
+                    fixed = translate(event.payload, CODEC.server_protocol, protocol, "StartGamePacket", {"blocks": self.blocks, "info": info})
+                    if fixed:
+                        event.payload = fixed
+                        self._traffic(protocol, event.packet_id, "StartGamePacket", len(fixed), "trans-same-ver")
+                except Exception as exc:  # noqa: BLE001
+                    self.logger.debug(f"同协议 StartGame 修正失败: {exc}")
             return
         if self.cfg.mode != "translate":
             return
         # 1.26 的 player_location 是独立的 SetPlayerPosition 包，ID 326 没有 1.16 对应包；
         # 必须手工改写成 1.16 的 MovePlayer(19)，不能只换 payload。
-        if protocol < 431 and event.packet_id == 326:
+        if protocol < 818 and event.packet_id == 326:
             if self._translate_player_location(event, address):
                 event.cancel()
             return
-        name = packet_name(event.packet_id, protocol)
+        name = pname
         size = len(event.payload)
         if event.packet_id == 11:
             self.logger.info(f"[spawn] 收到 StartGame 原始包 {len(event.payload)} 字节，开始同步真实 spawn")
@@ -636,7 +758,7 @@ class Bootstrap(Plugin):
                 pass
         if name is None:
             self._note_unknown(protocol, event.packet_id)
-            if protocol < 431 and self.cfg.drop_unsupported and event.packet_id not in (3, 4):
+            if protocol < 818 and self.cfg.drop_unsupported and event.packet_id not in (3, 4):
                 event.cancel()
                 self.stats.dropped_out += 1
                 self._traffic(protocol, event.packet_id, None, size, "drop-unknown")
@@ -655,6 +777,8 @@ class Bootstrap(Plugin):
         if result is None:
             self.stats.failures[f"out:{event.packet_id}"] += 1
             self._warn_once(protocol, event.packet_id, "降级失败")
+            if self.cfg.log_unknown:
+                self.logger.info(f"[fail-debug] {name} {CODEC.server_protocol}->{protocol}: {translator_mod.LAST_ERROR[-1200:]}")
             if self.cfg.drop_unsupported:
                 event.cancel()
                 self.stats.dropped_out += 1

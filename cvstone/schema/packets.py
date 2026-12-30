@@ -3,6 +3,7 @@
 """
 from ..primitives import Reader, Writer
 from .items import item_decode, item_encode
+from ..commands.available import available_commands_decode as _available_commands_decode, available_commands_encode as _available_commands_encode
 
 # TextPacket 类型
 T_RAW, T_CHAT, T_TRANSLATION, T_POPUP, T_JUKEBOX, T_TIP, T_SYSTEM, T_WHISPER, T_ANNOUNCEMENT = range(9)
@@ -125,7 +126,7 @@ def disconnect_decode(r: Reader, ver: int) -> dict:
         o = {"reason": reason, "hide": hide}
         if not hide:
             o["message"] = r.string()
-            if ver >= 685:
+            if ver >= 712:
                 o["filtered"] = r.string()
         return o
     hide = r.bool()
@@ -143,7 +144,7 @@ def disconnect_encode(w: Writer, o: dict, ver: int) -> None:
         w.bool(hide)
         if not hide:
             w.string(msg)
-            if ver >= 685:
+            if ver >= 712:
                 w.string(o.get("filtered", ""))
     else:
         w.bool(hide)
@@ -292,6 +293,7 @@ def respawn_decode(r, ver):
     o = {"pos": r.vec3()}
     if ver >= 388:
         o["state"] = r.u8()
+        o["rid"] = r.uvarlong()
     return o
 
 
@@ -299,10 +301,13 @@ def respawn_encode(w, o, ver):
     w.vec3(o["pos"])
     if ver >= 388:
         w.u8(o.get("state", 0))
+        w.uvarlong(o.get("rid", 0))
 
 
 def container_close_decode(r, ver):
     o = {"id": r.i8()}
+    if ver >= 685:
+        o["window_type"] = r.i8()
     if ver >= 407:
         o["server"] = r.bool()
     return o
@@ -310,6 +315,8 @@ def container_close_decode(r, ver):
 
 def container_close_encode(w, o, ver):
     w.i8(o["id"])
+    if ver >= 685:
+        w.i8(o.get("window_type", -1))
     if ver >= 407:
         w.bool(o.get("server", False))
 
@@ -340,7 +347,11 @@ def move_player_decode(r, ver):
         "on_ground": r.bool(),
         "riding": r.uvarlong(),
     }
-    if o["mode"] == 2:
+    if ver >= 2168:
+        if r.bool():
+            o["teleport_cause"] = r.i32()
+            o["entity_type"] = r.i32()
+    elif o["mode"] == 2:
         o["teleport_cause"] = r.i32()
         o["entity_type"] = r.i32()
     if ver >= 419:
@@ -355,7 +366,13 @@ def move_player_encode(w, o, ver):
     w.u8(o["mode"])
     w.bool(o["on_ground"])
     w.uvarlong(o["riding"])
-    if o["mode"] == 2:
+    if ver >= 2168:
+        has_tp = o["mode"] == 2 and "teleport_cause" in o
+        w.bool(has_tp)
+        if has_tp:
+            w.i32(o.get("teleport_cause", 0))
+            w.i32(o.get("entity_type", 0))
+    elif o["mode"] == 2:
         w.i32(o.get("teleport_cause", 0))
         w.i32(o.get("entity_type", 0))
     if ver >= 419:
@@ -369,15 +386,34 @@ def take_item_encode(w, o, ver): w.uvarlong(o["item_rid"]); w.uvarlong(o["rid"])
 
 
 def animate_decode(r, ver):
+    if ver >= 898:
+        o = {"action": r.u8(), "rid": r.uvarlong(), "rowing_time": r.f32()}
+        if r.bool():
+            o["swing_source"] = r.string()
+        if ver >= 924 and r.i < len(r.b):
+            o["hand"] = r.u8()
+        return o
     o = {"action": r.varint(), "rid": r.uvarlong()}
-    if o["action"] in (128, 129):
+    if o["action"] in (128, 129) and ver != 471:
         o["rowing_time"] = r.f32()
     return o
 
 
 def animate_encode(w, o, ver):
-    w.varint(o["action"]); w.uvarlong(o["rid"])
-    if o["action"] in (128, 129):
+    if ver >= 898:
+        w.u8(int(o.get("action", 0)) & 0xFF); w.uvarlong(o["rid"]); w.f32(o.get("rowing_time", 0.0))
+        src = o.get("swing_source")
+        w.bool(src is not None)
+        if src is not None:
+            w.string(src)
+        if ver >= 924:
+            w.u8(int(o.get("hand", 0)) & 0xFF)
+        return
+    action = int(o.get("action", 0))
+    if action < 0 or action > 5:
+        action = 1
+    w.varint(action); w.uvarlong(o["rid"])
+    if action in (128, 129) and ver != 471:
         w.f32(o.get("rowing_time", 0.0))
 
 
@@ -420,11 +456,16 @@ def player_action_encode(w, o, ver):
 
 
 def entity_motion_decode(r, ver):
-    return {"rid": r.uvarlong(), "vel": r.vec3()}
+    o = {"rid": r.uvarlong(), "vel": r.vec3()}
+    if ver >= 662:
+        o["tick"] = r.uvarlong()
+    return o
 
 
 def entity_motion_encode(w, o, ver):
     w.uvarlong(o["rid"]); w.vec3(o["vel"])
+    if ver >= 662:
+        w.uvarlong(o.get("tick", 0))
 
 
 def commands_enabled_decode(r, ver): return {"enabled": r.bool()}
@@ -465,7 +506,7 @@ def entity_data_decode(r, ver):
     out = []
     for _ in range(r.uvarint()):
         k = r.uvarint(); t = r.uvarint()
-        legacy = r.u8() if ver >= 685 else 0
+        legacy = r.u8() if ver >= 2168 else 0
         if t == 0: v = r.i8()
         elif t == 1: v = r.i16()
         elif t == 2: v = r.varint()
@@ -485,7 +526,7 @@ def entity_data_encode(w, ver, data):
     w.uvarint(len(rows))
     for k, t, v, legacy in rows:
         w.uvarint(k); w.uvarint(t)
-        if ver >= 685:
+        if ver >= 2168:
             w.u8(legacy)
         if t == 0: w.i8(v)
         elif t == 1: w.i16(v)
@@ -498,29 +539,42 @@ def entity_data_encode(w, ver, data):
         elif t == 8: w.vec3(v)
 
 
+def _decode_properties(r):
+    o = {"ints": [], "floats": []}
+    for _ in range(r.uvarint()):
+        idx = r.varint(); val = r.varint()
+        o["ints"].append((idx, val))
+    for _ in range(r.uvarint()):
+        idx = r.varint(); val = r.f32()
+        o["floats"].append((idx, val))
+    return o
+
+
+def _encode_properties(w, props):
+    props = props or {}
+    ints = list(props.get("ints", []))
+    floats = list(props.get("floats", []))
+    w.uvarint(len(ints))
+    for idx, val in ints:
+        w.varint(idx); w.varint(val)
+    w.uvarint(len(floats))
+    for idx, val in floats:
+        w.varint(idx); w.f32(val)
+
+
 def set_entity_data_decode(r, ver):
     o = {"rid": r.uvarlong(), "meta": entity_data_decode(r, ver)}
-    if ver >= 685:
-        n = r.uvarint()
-        for _ in range(n):
-            r.uvarint(); r.varint()
-        n = r.uvarint()
-        for _ in range(n):
-            r.uvarint(); r.f32()
-        o["tick"] = r.uvarlong()
-    else:
-        o["tick"] = r.varlong() if r.i < len(r.b) else 0
+    if ver >= 557:
+        o["properties"] = _decode_properties(r)
+    o["tick"] = r.uvarlong()
     return o
 
 
 def set_entity_data_encode(w, o, ver):
-    if ver >= 685:
-        w.uvarlong(o["rid"]); entity_data_encode(w, ver, o.get("meta", []))
-        w.uvarint(0); w.uvarint(0)
-        w.uvarlong(o.get("tick", 0))
-    else:
-        w.uvarint(o["rid"]); entity_data_encode(w, ver, o.get("meta", []))
-        w.varlong(o.get("tick", 0))
+    w.uvarlong(o["rid"]); entity_data_encode(w, ver, o.get("meta", []))
+    if ver >= 557:
+        _encode_properties(w, o.get("properties"))
+    w.uvarlong(o.get("tick", 0))
 
 
 def chunk_radius_req_decode(r, ver):
@@ -555,13 +609,26 @@ def actor_motion_encode(w, o, ver): w.uvarlong(o["rid"]); w.vec3(o["vel"])
 
 
 def mob_effect_decode(r, ver):
-    return {"rid": r.uvarlong(), "event": r.i8(), "effect": r.varint(),
-            "amplifier": r.varint(), "particles": r.bool(), "duration": r.varint()}
+    o = {"rid": r.uvarlong(), "event": r.i8(), "effect": r.varint(),
+         "amplifier": r.varint(), "particles": r.bool(), "duration": r.varint()}
+    if ver >= 662:
+        # 1.20.71–1.21.x 是 lu64；1.26 改成 varint64 并多一个 ambient
+        if 662 <= ver < 818:
+            o["tick"] = r.u64()
+        elif ver >= 975:
+            o["tick"] = r.uvarlong()
+            o["ambient"] = r.bool()
+    return o
 
 
 def mob_effect_encode(w, o, ver):
     w.uvarlong(o["rid"]); w.i8(o["event"]); w.varint(o["effect"])
     w.varint(o["amplifier"]); w.bool(o["particles"]); w.varint(o["duration"])
+    if 662 <= ver < 818:
+        w.u64(int(o.get("tick", 0) or 0))
+    elif ver >= 975:
+        w.uvarlong(int(o.get("tick", 0) or 0))
+        w.bool(bool(o.get("ambient", False)))
 
 
 def block_pick_decode(r, ver):
@@ -575,19 +642,36 @@ def block_pick_encode(w, o, ver):
 
 
 def update_player_game_type_decode(r, ver):
-    return {"gamemode": r.varint(), "rid": r.varlong()}
+    o = {"gamemode": r.varint(), "rid": r.varlong()}
+    if ver >= 671:
+        o["tick"] = r.varint()
+    return o
 
 
 def update_player_game_type_encode(w, o, ver):
     w.varint(o["gamemode"]); w.varlong(o["rid"])
+    if ver >= 671:
+        w.varint(o.get("tick", 0))
 
 
 def chunk_publisher_decode(r, ver):
-    return {"pos": r.blockpos(), "radius": r.varint()}
+    o = {"pos": r.blockpos(), "radius": r.varint()}
+    if ver >= 544:
+        n = r.u32()
+        o["saved"] = [(r.varint(), r.varint()) for _ in range(n)]
+    return o
 
 
 def chunk_publisher_encode(w, o, ver):
     w.blockpos(o["pos"]); w.varint(o["radius"])
+    if ver >= 544:
+        saved = list(o.get("saved", []))
+        w.u32(len(saved))
+        for item in saved:
+            if isinstance(item, (tuple, list)):
+                w.varint(item[0]); w.varint(item[1])
+            else:
+                w.u32(int(item))
 
 
 
@@ -863,23 +947,28 @@ def _read_properties(r):
         r.uvarint(); r.f32()
 
 
-def _read_abilities(r):
-    n = r.u8()
-    for _ in range(n):
-        r.u16()          # type (lu16)
-        r.u32(); r.u32()  # allowed / enabled (lu32)
-        r.f32(); r.f32(); r.f32()
-
-
-def _read_links_modern(r):
-    out = []
+def _read_links(r, ver):
+    links = []
     for _ in range(r.uvarint()):
-        out.append({
+        link = {
             "from": r.varlong(), "to": r.varlong(), "type": r.u8(),
             "immediate": r.bool(), "rider_initiated": r.bool(),
-        })
-        r.f32()  # angular_velocity
-    return out
+        }
+        if ver >= 712:
+            link["angular"] = r.f32()
+        links.append(link)
+    return links
+
+
+def _write_links(w, links, ver):
+    links = list(links or [])
+    w.uvarint(len(links))
+    for l in links:
+        w.varlong(l.get("from", 0)); w.varlong(l.get("to", 0))
+        w.u8(int(l.get("type", 0)) & 0xFF)
+        w.bool(l.get("immediate", False)); w.bool(l.get("rider_initiated", False))
+        if ver >= 712:
+            w.f32(l.get("angular", 0.0))
 
 
 def _read_passenger(r, ver=0):
@@ -914,82 +1003,128 @@ def _write_passenger(w, p, ver=0):
         w.uuid(p.get("pack_uuid", b"\x00" * 16))
 
 
+def _read_abilities(r, ver=2225):
+    out = []
+    for _ in range(r.u8()):
+        layer = {
+            "type": r.u16(), "allowed": r.u32(), "enabled": r.u32(),
+            "fly_speed": r.f32(),
+        }
+        # 1.21.60（776）在 fly_speed 和 walk_speed 之间加了 vertical_fly_speed。
+        if ver >= 776:
+            layer["vertical_fly_speed"] = r.f32()
+        layer["walk_speed"] = r.f32()
+        out.append(layer)
+    return out
+
+
+def _write_abilities(w, layers, ver=2225):
+    layers = list(layers or [])
+    w.u8(min(len(layers), 255))
+    for lib in layers:
+        w.u16(int(lib.get("type", 0)) & 0xFFFF)
+        w.u32(int(lib.get("allowed", 0)) & 0xFFFFFFFF)
+        w.u32(int(lib.get("enabled", 0)) & 0xFFFFFFFF)
+        w.f32(float(lib.get("fly_speed", 0.05)))
+        if ver >= 776:
+            w.f32(float(lib.get("vertical_fly_speed", 1.0)))
+        w.f32(float(lib.get("walk_speed", 0.1)))
+
+
 def add_player_decode(r, ver):
-    if ver >= 685:
-        o = {}
-        o["uuid"] = r.uuid(); o["username"] = r.string()
-        o["rid"] = r.uvarlong(); o["chat_id"] = r.string()
-        o["pos"] = r.vec3(); o["motion"] = r.vec3()
-        pitch = r.f32(); yaw = r.f32(); head = r.f32()
-        o["rot"] = (pitch, yaw, head)
-        o["hand"] = _read_item_v4(r)
+    if ver >= 534:
+        o = {
+            "uuid": r.uuid(), "username": r.string(), "rid": r.uvarlong(),
+            "chat_id": r.string(), "pos": r.vec3(), "motion": r.vec3(),
+        }
+        o["rot"] = (r.f32(), r.f32(), r.f32())
+        o["hand"] = item_decode(r, ver)
         o["gamemode"] = r.varint()
         o["meta"] = entity_data_decode(r, ver)
-        _read_properties(r)
+        if ver >= 557:
+            o["properties"] = _decode_properties(r)
         o["eid"] = r.i64()
         o["permission"] = r.u8()
         o["command_perm"] = r.u8()
-        _read_abilities(r)
-        o["links"] = _read_links_modern(r)
-        o["passenger"] = _read_passenger(r, ver)
+        o["abilities"] = _read_abilities(r, ver)
+        o["links"] = _read_links(r, ver)
+        if ver >= 2225 and r.bool():
+            o["passenger_of_block"] = {
+                "pos": (r.varint(), r.varint(), r.varint()),
+                "offset": r.vec3(), "rotation": r.f32(),
+                "rotation_limit": r.f32(), "emote_type": r.u8(),
+            }
         o["device"] = r.string()
         o["device_os"] = r.i32() if r.i + 4 <= len(r.b) else 0
         return o
-    o = {}
-    o["uuid"] = r.uuid(); o["username"] = r.string()
-    o["eid"] = r.varlong(); o["rid"] = r.uvarlong(); o["chat_id"] = r.string()
-    o["pos"] = r.vec3(); o["motion"] = r.vec3(); o["rot"] = r.vec3()
-    o["hand"] = item_decode(r, ver)
+    o = {
+        "uuid": r.uuid(), "username": r.string(),
+        "eid": r.varlong(), "rid": r.uvarlong(), "chat_id": r.string(),
+        "pos": r.vec3(), "motion": r.vec3(),
+        "rot": (r.f32(), r.f32(), r.f32()),
+        "hand": item_decode(r, ver),
+    }
+    if ver >= 503:
+        o["gamemode"] = r.varint()
     o["meta"] = entity_data_decode(r, ver)
     o["adv"] = {
         "flags1": r.uvarint(), "command_perm": r.uvarint(),
         "flags2": r.uvarint(), "player_perm": r.uvarint(),
         "unused": r.uvarint(), "eid2": r.i64(),
     }
-    links = []
-    for _ in range(r.uvarint()):
-        links.append({"from": r.varlong(), "to": r.varlong(), "type": r.u8(),
-                      "immediate": r.bool(), "rider_initiated": r.bool()})
-    o["links"] = links
+    o["links"] = _read_links(r, ver)
     o["device"] = r.string()
+    o["device_os"] = r.i32() if r.i + 4 <= len(r.b) else 0
     return o
 
 
 def add_player_encode(w, o, ver):
-    if ver >= 685:
-        # 只用于同版本回写；客户端下行主要走 422 分支
+    if ver >= 534:
         w.uuid(o["uuid"]); w.string(o["username"])
         w.uvarlong(o["rid"]); w.string(o.get("chat_id", ""))
-        w.vec3(o["pos"]); w.vec3(o.get("motion", (0, 0, 0))); w.vec3(o.get("rot", (0, 0, 0)))
-        w.i16(0); w.u16(0); w.varint(0); w.bool(False); w.uvarint(0); w.uvarint(0)
-        w.varint(o.get("gamemode", 0)); entity_data_encode(w, ver, o.get("meta", []))
-        w.uvarint(0); w.uvarint(0)
-        w.i64(o.get("eid", 0)); w.u8(o.get("permission", 0)); w.u8(o.get("command_perm", 0))
-        w.u8(0); links = o.get("links", []); w.uvarint(len(links))
-        for l in links:
-            w.varlong(l["from"]); w.varlong(l["to"]); w.u8(l["type"])
-            w.bool(l.get("immediate", False)); w.bool(l.get("rider_initiated", False)); w.f32(0.0)
-        _write_passenger(w, o.get("passenger"), ver)
-        w.string(o.get("device", "")); w.i32(o.get("device_os", 0))
+        w.vec3(o["pos"]); w.vec3(o.get("motion", (0, 0, 0)))
+        rot = o.get("rot", (0, 0, 0))
+        for v in rot:
+            w.f32(v)
+        item_encode(w, o.get("hand") or {"id": 0}, ver)
+        w.varint(int(o.get("gamemode", 0)))
+        entity_data_encode(w, ver, o.get("meta", []))
+        if ver >= 557:
+            _encode_properties(w, o.get("properties"))
+        w.i64(int(o.get("eid", 0)))
+        w.u8(int(o.get("permission", 1)) & 0xFF)
+        w.u8(int(o.get("command_perm", 0)) & 0xFF)
+        _write_abilities(w, o.get("abilities"), ver)
+        _write_links(w, o.get("links"), ver)
+        if ver >= 2225:
+            pob = o.get("passenger_of_block")
+            w.bool(bool(pob))
+            if pob:
+                px, py, pz = pob["pos"]
+                w.varint(px); w.varint(py); w.varint(pz)
+                w.vec3(pob["offset"]); w.f32(pob["rotation"])
+                w.f32(pob["rotation_limit"]); w.u8(pob["emote_type"])
+        w.string(o.get("device", ""))
+        w.i32(int(o.get("device_os", 0)))
         return
-    # 1.16.201 AddPlayer
     w.uuid(o["uuid"]); w.string(o["username"])
     w.varlong(o.get("eid", o.get("rid", 0)))
-    w.uvarint(o.get("rid", 0)); w.string(o.get("chat_id", ""))
-    w.vec3(o["pos"]); w.vec3(o.get("motion", (0, 0, 0))); w.vec3(o.get("rot", (0, 0, 0)))
-    w.varint(0)  # 空 held item：network_id=0，后续字段全部省略
+    w.uvarlong(o.get("rid", 0)); w.string(o.get("chat_id", ""))
+    w.vec3(o["pos"]); w.vec3(o.get("motion", (0, 0, 0)))
+    rot = o.get("rot", (0, 0, 0))
+    for v in rot:
+        w.f32(v)
+    item_encode(w, o.get("hand") or {"id": 0}, ver)
+    if ver >= 503:
+        w.varint(int(o.get("gamemode", 0)))
     entity_data_encode(w, ver, o.get("meta", []))
     a = o.get("adv", {})
     w.uvarint(a.get("flags1", 0)); w.uvarint(a.get("command_perm", o.get("command_perm", 0)))
     w.uvarint(a.get("flags2", 0)); w.uvarint(a.get("player_perm", o.get("permission", 1)))
     w.uvarint(a.get("unused", 0)); w.i64(a.get("eid2", o.get("eid", 0)))
-    links = o.get("links", [])
-    w.uvarint(len(links))
-    for l in links:
-        w.varlong(l["from"]); w.varlong(l["to"]); w.u8(l["type"])
-        w.bool(l.get("immediate", False)); w.bool(l.get("rider_initiated", False))
+    _write_links(w, o.get("links"), ver)
     w.string(o.get("device", ""))
-    w.i32(o.get("device_os", 0))
+    w.i32(int(o.get("device_os", 0)))
 
 
 def resource_packs_info_422() -> bytes:
@@ -1030,6 +1165,10 @@ def start_game_419(data: bytes, info: dict | None = None) -> bytes:
         pos = (spawn[0] + 0.5, spawn[1] + 1.2, spawn[2] + 0.5)
     else:
         pos = h["pos"]
+        # 1.26.65 预览版的 StartGame 里 player_position.y 会带异常偏移（如 32769.6），
+        # 超出世界高度范围时用现场扫到的出生点重建，避免把客户端放到天上。
+        if not (-256.0 <= float(pos[1]) <= 512.0):
+            pos = (spawn[0] + 0.5, spawn[1] + 0.2, spawn[2] + 0.5)
     gamemode = h["gamemode"]
     # 1.26 在新玩家 StartGame 里可能先给 fallback(5)，1.16 客户端会当成未知模式；
     # 服务端实际是 survival，先落成 survival，后续 SetPlayerGameType 再纠正。
@@ -1104,10 +1243,10 @@ def level_chunk_decode(r, ver):
         if r.bool():  # client_request_sub_chunk_limit 可选
             o["subchunk_limit"] = r.varint()
     o["caching"] = r.bool()
-    if ver >= 2225:
-        # 1.26 blobs is always an array (varint count), even when caching is off
+    if ver >= 2168:
+        # 1.26.40 起 blobs 必写（即使 caching=false 也有一个 0 计数）；1.26.30 及以前是 switch。
         n = r.uvarint()
-        if o["caching"]:
+        if n:
             o["blobs"] = [r.i64() for _ in range(n)]
     elif o["caching"]:
         n = r.uvarint()
@@ -1128,8 +1267,12 @@ def level_chunk_encode(w, o, ver):
         if "subchunk_limit" in o:
             w.varint(o["subchunk_limit"])
     w.bool(o.get("caching", False))
-    if o.get("caching"):
-        blobs = o.get("blobs", [])
+    blobs = o.get("blobs", [])
+    if ver >= 2168:
+        w.uvarint(len(blobs))
+        for b in blobs:
+            w.i64(b)
+    elif o.get("caching"):
         w.uvarint(len(blobs))
         for b in blobs:
             w.i64(b)
@@ -1261,8 +1404,8 @@ def command_output_encode(w, o, ver):
             w.bool(bool(msg.get("internal", False)))
             w.string(msg.get("message_id", ""))
             w.array(w.string, list(msg.get("params", [])))
-        if out_type == 4 and data is not None:
-            w.string(data)
+        if out_type == 4:
+            w.string(data or "")
 
 
 def network_settings_decode(r, ver):
@@ -1307,6 +1450,7 @@ REGISTRY = {
     "ResourcePackClientResponsePacket": {"id": 8, "decode": rp_response_decode, "encode": rp_response_encode},
     "RequestNetworkSettingsPacket": {"id": 193, "decode": req_net_settings_decode, "encode": req_net_settings_encode},
     "NetworkSettingsPacket": {"id": 143, "decode": network_settings_decode, "encode": network_settings_encode},
+    "AvailableCommandsPacket": {"id": 76, "decode": _available_commands_decode, "encode": _available_commands_encode},
     "CommandRequestPacket": {"id": 77, "decode": command_request_decode, "encode": command_request_encode},
     "CommandOutputPacket": {"id": 79, "decode": command_output_decode, "encode": command_output_encode},
     "SetPlayerGameTypePacket": {"id": 62, "decode": game_type_decode, "encode": game_type_encode},
@@ -1323,7 +1467,7 @@ REGISTRY = {
     "ContainerOpenPacket": {"id": 46, "decode": container_open_decode, "encode": container_open_encode},
     "ContainerSetDataPacket": {"id": 51, "decode": container_data_decode, "encode": container_data_encode},
     "PlayerActionPacket": {"id": 36, "decode": player_action_decode, "encode": player_action_encode},
-    "SetEntityMotionPacket": {"id": 28, "decode": entity_motion_decode, "encode": entity_motion_encode},
+    "SetEntityMotionPacket": {"id": 40, "decode": entity_motion_decode, "encode": entity_motion_encode},
     "SetCommandsEnabledPacket": {"id": 59, "decode": commands_enabled_decode, "encode": commands_enabled_encode},
     "SetDefaultGameTypePacket": {"id": 105, "decode": default_game_type_decode, "encode": default_game_type_encode},
     "SetEntityLinkPacket": {"id": 41, "decode": entity_link_decode, "encode": entity_link_encode},
@@ -1334,8 +1478,7 @@ REGISTRY = {
     "PlayerActionPacket": {"id": 36, "decode": player_action_decode, "encode": player_action_encode},
     "UpdateBlockPacket": {"id": 21, "decode": update_block_decode, "encode": update_block_encode},
     "RemoveActorPacket": {"id": 14, "decode": remove_actor_decode, "encode": remove_actor_encode},
-    "SetActorMotionPacket": {"id": 40, "decode": actor_motion_decode, "encode": actor_motion_encode},
-    "MobEffectPacket": {"id": 124, "decode": mob_effect_decode, "encode": mob_effect_encode},
+    "MobEffectPacket": {"id": 28, "decode": mob_effect_decode, "encode": mob_effect_encode},
     "BlockPickRequestPacket": {"id": 34, "decode": block_pick_decode, "encode": block_pick_encode},
     "UpdatePlayerGameTypePacket": {"id": 151, "decode": update_player_game_type_decode, "encode": update_player_game_type_encode},
     "NetworkChunkPublisherUpdatePacket": {"id": 121, "decode": chunk_publisher_decode, "encode": chunk_publisher_encode},
@@ -1359,3 +1502,184 @@ def flat_chunk_116(x=0, z=0, biome=0):
         out += b"\x00"
     out += bytes([biome]) * 256
     return bytes(out)
+
+
+def start_game_modern(data: bytes, info: dict | None = None, target_ver: int = 431) -> bytes:
+    """把 1.26 的 StartGame 头部 + 现场信息，按 428–775 任一版本的布局重写。
+
+    428 起多了移动同步设置，440 起末尾带 server_engine，465 起带 edu 分享链接，
+    475/503/527 调整 seed、方块校验和、玩家 NBT 和地图模板 UUID，
+    534/544/567/582/589/671/685 逐步加字段；这里按版本逐项写齐。
+    """
+    info = info or {}
+    h = start_game_header(data)
+    ver = int(target_ver)
+    spawn = info.get("spawn", (0, 64, 0))
+    # 1.18 以前的世界高度只有 0..255：BDS 的 -64..319 映射到 0..255，玩家 y 也 +64。
+    if ver < 475:
+        spawn = (int(spawn[0]), int(spawn[1]) + 64, int(spawn[2]))
+        pos = (spawn[0] + 0.5, spawn[1] + 1.2, spawn[2] + 0.5)
+    else:
+        pos = h["pos"]
+        # 1.26.65 预览版的 StartGame 里 player_position.y 会带异常偏移（如 32769.6），
+        # 超出世界高度范围时用现场扫到的出生点重建，避免把客户端放到天上。
+        if not (-256.0 <= float(pos[1]) <= 512.0):
+            pos = (spawn[0] + 0.5, spawn[1] + 0.2, spawn[2] + 0.5)
+    gamemode = h["gamemode"]
+    if gamemode not in (0, 1, 2, 3, 4, 6):
+        gamemode = 0
+    w = Writer()
+    w.varlong(h["eid"]); w.uvarlong(h["rid"]); w.varint(gamemode)
+    w.vec3(pos); w.vec2(h["rot"])
+
+    # ---- LevelSettings ----
+    if ver >= 503:
+        w.i64(0)                 # seed: long LE
+    else:
+        w.varint(0)              # seed: varint
+    w.i16(0)                     # spawn biome type
+    w.string("")                 # custom biome name
+    w.varint(0)                  # dimension id
+    w.varint(1)                  # generator
+    w.varint(gamemode)           # level gamemode
+    if ver >= 671:
+        w.bool(False)            # hardcore
+    w.varint(1)                  # difficulty
+    w.blockpos(spawn)
+    w.bool(True)                 # achievements disabled
+    if ver >= 534:
+        if ver >= 671:
+            w.varint(0)          # editor world type (enum)
+        else:
+            w.bool(False)        # editor world type (bool)
+        if ver >= 582:
+            w.bool(False)        # created in editor
+            w.bool(False)        # exported from editor
+        if ver >= 2225:
+            w.u8(0)              # editor_level_migration_version (0 = legacy)
+    w.varint(0)                  # day cycle stop
+    w.varint(0)                  # edu edition offers
+    w.bool(False)                # edu features
+    w.string("")                 # education production id
+    w.f32(0.0); w.f32(0.0)       # rain / lightning
+    w.bool(False)                # platform locked
+    w.bool(True)                 # multiplayer
+    w.bool(True)                 # lan
+    w.varint(0); w.varint(0)     # xbl / platform broadcast
+    w.bool(True)                 # commands
+    w.bool(False)                # texture packs required
+    w.uvarint(0)                 # gamerules
+    w.i32(0)                     # experiments (i32LE count)
+    w.bool(False)                # experiments previously toggled
+    w.bool(False)                # bonus chest
+    w.bool(False)                # starting with map
+    w.varint(1)                  # player permission
+    w.i32(4)                     # chunk tick range
+    w.bool(False); w.bool(False) # behavior / resource locked
+    w.bool(False); w.bool(False); w.bool(False); w.bool(False)  # templates / msa
+    w.bool(False)                # only spawning v1 villagers
+    if ver >= 544:
+        w.bool(False); w.bool(False)  # disabling personas / custom skins
+    if ver >= 567:
+        w.bool(False)            # emote chat muted
+    w.string(info.get("version", "1.16.201"))
+    w.i32(0); w.i32(0)           # limited world width / height
+    w.bool(False)                # nether type
+    if ver >= 465:
+        w.string(""); w.string("")  # edu shared uri button / link
+    w.bool(False)                # force experimental gameplay (optional absent)
+    if ver >= 544:
+        w.u8(0)                  # chat restriction level
+        w.bool(False)            # disabling player interactions
+    if 685 <= ver < 924:
+        w.string(""); w.string(""); w.string("")  # serverId / worldId / scenarioId
+        if ver >= 818:
+            w.string("")         # owner_identifier（1.21.90 起）
+    if ver >= 1001:
+        w.varint(0)              # server_editor_connection_policy
+        w.bool(False)            # allow_anonymous_block_drops_in_editor_worlds
+
+    # ---- 尾部公共字段 ----
+    w.string(info.get("level_id", "Bedrock level"))
+    w.string(info.get("level_name", "Endstone Server"))
+    w.string("")                 # premium template
+    w.bool(False)                # trial
+    if ver < 818:
+        w.varint(0)              # authoritative movement mode
+    w.varint(0)                  # rewind history size
+    w.bool(False)                # server authoritative block breaking
+    w.i64(int(info.get("tick", 0) or 0))
+    w.varint(0)                  # enchantment seed
+    w.uvarint(0)                 # block properties
+    if ver < 776:
+        w.uvarint(0)             # itemstates（1.21.60 起移出 StartGame）
+    w.string("")                 # multiplayer correlation id
+    w.bool(False)                # inventories server authoritative
+    if ver >= 440:
+        w.string("")             # server engine
+    if ver >= 527:
+        w.nbt(b"\x0a\x00\x00")   # 空 player property NBT compound
+        w.i64(0)                 # block registry checksum
+        w.uuid(b"\x00" * 16)     # world template id
+    elif ver >= 475:
+        w.i64(0)                 # block registry checksum
+    if ver >= 544:
+        w.bool(False)            # client side generation enabled
+    if ver >= 582:
+        w.bool(False)            # block network ids hashed
+    if ver >= 589:
+        w.bool(False)            # server_controlled_sound
+    if 827 <= ver <= 860:
+        w.bool(False)            # tick_death_systems（1.21.100–1.21.124）
+    if ver == 1001:
+        w.bool(False)            # is_chat_logging（只在 1.26.30 存在）
+    if ver >= 924:
+        w.bool(False)            # has_server_join_info
+        # server_join_info 是 switch：has_server_join_info=false 时不写
+        w.string("")             # server_identifier
+        w.string("")             # scenario_identifier
+        w.string("")             # world_identifier
+        w.string("")             # owner_identifier
+    return w.getvalue()
+
+
+def resource_packs_info_for(ver: int) -> bytes:
+    """各版本的空资源包信息（无资源包）。"""
+    w = Writer()
+    if ver >= 766:
+        # 1.21.50 起改成 world_template + texture_packs 的新布局。
+        w.bool(False)            # must_accept
+        w.bool(False)            # has_addons
+        w.bool(False)            # has_scripts
+        if ver >= 818:
+            w.bool(False)        # disable_vibrant_visuals
+        w.uuid(b"\x00" * 16)    # world_template.uuid
+        w.string("")             # world_template.version
+        w.i16(0)                 # texture_packs（li16 计数）
+        return w.getvalue()
+    w.bool(False)                # forced to accept
+    if ver >= 662:
+        w.bool(False)            # has addon packs
+    w.bool(False)                # scripting enabled
+    if ver >= 448:
+        w.bool(False)            # forcing server packs enabled
+    w.i16(0); w.i16(0)           # behavior / resource pack counts
+    if ver >= 618:
+        w.uvarint(0)             # CDN entries
+    return w.getvalue()
+
+
+def resource_pack_stack_for(ver: int, version: str = "1.16.201") -> bytes:
+    """各版本的空资源包栈；1.21.130 起去掉了 behavior_packs 段。"""
+    w = Writer()
+    w.bool(False)                # forced to accept
+    if ver >= 898:
+        w.uvarint(0)             # resource_packs
+    else:
+        w.uvarint(0); w.uvarint(0)  # behavior_packs / resource_packs
+    w.string(version)
+    w.i32(0)                     # experiments (i32LE)
+    w.bool(False)                # experiments previously toggled
+    if ver >= 671:
+        w.bool(False)            # has editor packs
+    return w.getvalue()

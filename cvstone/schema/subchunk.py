@@ -207,3 +207,66 @@ def _uvarint(v):
         else:
             out.append(b)
             return bytes(out)
+
+
+def v8_remap(data, rid_to_state, fallback=-1, section_offset=0, section_limit=None, tail_bytes=None):
+    """把 v8/v9 子区块调色板里的运行时 ID 换成目标版本的 state id。
+
+    section_offset/section_limit 用来裁高度：1.18 以前的世界只有 16 个子区块，
+    要跳过 BDS 负数层的 section 0..3。tail_bytes 不为 None 时把生物群系尾部
+    补齐/截断到固定长度。
+    """
+    r = Reader(data)
+    count = r.u8()
+    out = bytearray([count])
+    emitted = 0
+    end = None if section_limit is None else section_offset + section_limit
+    for section in range(count):
+        version = r.u8()
+        layers_n = r.u8()
+        if version not in (8, 9):
+            raise ValueError(f"不支持的子区块版本 {version}")
+        keep_ver = version if section_limit is None else 8
+        sec = bytearray([keep_ver, layers_n])
+        for _layer in range(layers_n):
+            header = r.u8()
+            runtime = header & 1
+            multi = (header >> 1) & 1
+            bits = r.u8()
+            if multi:
+                n = r.uvarint()
+                pal = [r.i32() for _ in range(n)]
+            else:
+                pal = [r.i32()]
+            words = r.uvarint()
+            body = r.bytes(words * 4)
+            sec.append(header)
+            sec.append(bits)
+            if runtime:
+                mapped = []
+                for v in pal:
+                    sid = rid_to_state.get(int(v) & 0xFFFFFFFF)
+                    if sid is None or int(sid) < 0:
+                        sid = fallback
+                    mapped.append(int(sid) & 0xFFFFFFFF)
+            else:
+                mapped = [int(v) & 0xFFFFFFFF for v in pal]
+            if multi:
+                sec += _uvarint(len(mapped))
+            for v in mapped:
+                sec += int(v).to_bytes(4, 'little', signed=True)
+            sec += _uvarint(words)
+            sec += body
+        if section < section_offset or (end is not None and section >= end):
+            continue
+        emitted += 1
+        out += sec
+    if end is not None:
+        out[0] = emitted
+    tail = data[r.i:]
+    if tail_bytes is not None:
+        if len(tail) < tail_bytes:
+            tail = tail + bytes(tail_bytes - len(tail))
+        tail = tail[:tail_bytes]
+    out += tail
+    return bytes(out)

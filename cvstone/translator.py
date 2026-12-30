@@ -1,4 +1,7 @@
 """跨版本翻译调度：按客户端协议查 schema，没有 schema 的包原样放行。"""
+import traceback
+
+LAST_ERROR = ""
 from .primitives import Reader, Writer
 from .schema import levelchunk
 from .terrain import build_real_chunk_116
@@ -12,6 +15,9 @@ from .schema.packets import (
     flat_chunk_116,
     start_game_361,
     start_game_419,
+    start_game_modern,
+    resource_packs_info_for,
+    resource_pack_stack_for,
 )
 
 
@@ -24,25 +30,33 @@ def translate(payload: bytes, src_ver: int, dst_ver: int, name: str, ctx=None):
     ent = REGISTRY.get(name)
     if ent is None:
         return None
+    info = (ctx or {}).get("info") or {}
     if dst_ver < 388:
         if name == "StartGamePacket":
-            return start_game_361(payload, (ctx or {}).get("info"))
+            return start_game_361(payload, info)
         if name == "ResourcePacksInfoPacket":
             return resource_packs_info_361()
         if name == "ResourcePackStackPacket":
             return resource_pack_stack_361()
-    elif 419 <= dst_ver < 431:
+    elif 419 <= dst_ver < 428:
         if name == "StartGamePacket":
-            return start_game_419(payload, (ctx or {}).get("info"))
+            return start_game_419(payload, info)
         if name == "ResourcePacksInfoPacket":
             return resource_packs_info_422()
         if name == "ResourcePackStackPacket":
-            return resource_pack_stack_419((ctx or {}).get("info", {}).get("version", "1.16.201"))
+            return resource_pack_stack_419(info.get("version", "1.16.201"))
+    elif dst_ver >= 428:
+        if name == "StartGamePacket":
+            return start_game_modern(payload, info, dst_ver)
+        if name == "ResourcePacksInfoPacket":
+            return resource_packs_info_for(dst_ver)
+        if name == "ResourcePackStackPacket":
+            return resource_pack_stack_for(dst_ver, info.get("version", "1.16.201"))
     try:
         rd = Reader(payload)
         rd.blockpos_version = src_ver
         obj = ent["decode"](rd, src_ver)
-        if name == "LevelChunkPacket" and ctx and ctx.get("blocks") is not None and src_ver >= 419 and dst_ver < 431:
+        if name == "LevelChunkPacket" and ctx and ctx.get("blocks") is not None and src_ver >= 419 and dst_ver < 818:
             blocks = ctx["blocks"]
             dim_id = obj.get("dimension_id", 0)
             cx, cz = obj.get("x", 0), obj.get("z", 0)
@@ -53,12 +67,22 @@ def translate(payload: bytes, src_ver: int, dst_ver: int, name: str, ctx=None):
                 return None
 
             try:
-                obj = levelchunk.convert(obj, src_ver, dst_ver, blocks.rid_to_state116(), lookup,
-                                         valid_states=blocks.state116_set())
+                if dst_ver >= 428:
+                    # 1.16.210–1.21.60：保留 v8 子区块结构，把调色板换成本版本的 state id；
+                    # 1.18 以前裁掉负层并只留 256 字节生物群系。
+                    obj = levelchunk.convert(
+                        obj, src_ver, dst_ver, blocks.rid_to_state(dst_ver), lookup,
+                        fallback_state=blocks.fallback_state(dst_ver),
+                        tail_bytes=256 if dst_ver < 475 else None,
+                        pre_118=dst_ver < 475,
+                    )
+                else:
+                    obj = levelchunk.convert(obj, src_ver, dst_ver, blocks.rid_to_state116(), lookup,
+                                             valid_states=blocks.state116_set())
             except Exception:
                 obj = dict(obj)
                 obj["data"] = b""
-            if dst_ver >= 419 and (not obj.get("data") or len(obj.get("data") or b"") < 4):
+            if dst_ver < 431 and (not obj.get("data") or len(obj.get("data") or b"") < 4):
                 try:
                     real, stat = build_real_chunk_116(blocks, dim_id, cx, cz)
                     obj["data"] = real
@@ -67,7 +91,7 @@ def translate(payload: bytes, src_ver: int, dst_ver: int, name: str, ctx=None):
                 except Exception:
                     obj["data"] = flat_chunk_116(obj.get("x", 0), obj.get("z", 0))
                     obj["subchunks"] = 16
-        elif name == "AddItemEntityPacket" and ctx and ctx.get("blocks") is not None and dst_ver < 431:
+        elif name == "AddItemEntityPacket" and ctx and ctx.get("blocks") is not None and dst_ver < 818:
             # 1.26 的物品是 ItemV4（网络ID 是哈希），1.16 只认数字ID，必须按方块名换算，
             # 否则掉落物整包降级失败，客户端什么也看不到。
             try:
@@ -94,23 +118,28 @@ def translate(payload: bytes, src_ver: int, dst_ver: int, name: str, ctx=None):
             except Exception:
                 obj["item"] = {"id": 0, "count": 0, "damage": 0, "nbt": b"", "can_place": [], "can_destroy": []}
         elif name == "UpdateBlockPacket" and ctx and ctx.get("blocks") is not None:
+            blocks = ctx["blocks"]
+            rid = int(obj.get("block", 0)) & 0xFFFFFFFF
             if dst_ver < 388:
                 try:
-                    legacy_id, _ = ctx["blocks"].legacy(int(obj.get("block", 0)) & 0xFFFFFFFF)
+                    legacy_id, _ = blocks.legacy(rid)
                     obj["block"] = legacy_id
                 except Exception:
                     obj["block"] = 1
-            elif dst_ver < 431:
+            elif dst_ver < 818:
                 try:
-                    obj["block"] = ctx["blocks"].state116(int(obj.get("block", 0)) & 0xFFFFFFFF)
+                    sid = blocks.state_for(rid, dst_ver)
+                    obj["block"] = sid if sid >= 0 else blocks.fallback_state(dst_ver)
                 except Exception:
-                    obj["block"] = 5899
+                    obj["block"] = blocks.fallback_state(dst_ver)
         w = Writer()
         w.blockpos_version = dst_ver
         ent["encode"](w, obj, dst_ver)
         return w.getvalue()
     except Exception:
         # 解不动或该版本未实现：交给上层按直通/丢弃策略处理，绝不让异常打死服务端
+        global LAST_ERROR
+        LAST_ERROR = traceback.format_exc()
         return None
 
 

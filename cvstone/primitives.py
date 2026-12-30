@@ -77,7 +77,8 @@ class Reader:
         # 1.16 的 y 是 unsigned varint；1.19+（含 1.26）改成 zigzag32。
         # 必须按 x → y → z 的顺序读，之前先算 y 会把三个值整体读错位。
         x = self.varint()
-        y = self.varint() if getattr(self, "blockpos_version", 0) >= 527 else self.uvarint()
+        # 1.16–1.19.20 的 BlockCoordinates.y 是 unsigned varint；1.19.21 起是 zigzag32。
+        y = self.varint() if getattr(self, "blockpos_version", 0) >= 944 else self.uvarint()
         z = self.varint()
         return (x, y, z)
 
@@ -211,7 +212,7 @@ class Writer:
 
     def blockpos(self, p):
         self.varint(p[0])
-        if getattr(self, "blockpos_version", 0) >= 527:
+        if getattr(self, "blockpos_version", 0) >= 944:
             self.varint(p[1])
         else:
             self.uvarint(p[1])

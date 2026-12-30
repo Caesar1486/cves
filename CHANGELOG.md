@@ -3,6 +3,27 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.0] - 2026-12-30
+
+### Added
+
+- 客户端协议覆盖扩到 1.16.201–1.26.70（协议 422–2259），新增 `cvstone/versions.py` 作为协议与版本名、网关版本映射的唯一来源。
+- `AvailableCommandsPacket(76)` 1.26 → 422–2259 全版本编解码：flags、权限、枚举值宽度、chained subcommands、suffixes、参数 `value_type` / `enum_type` 按目标协议重写；未知 `value_type` 降级为 `string`，低版本源端按对应编号表归一化。
+- `CommandRequestPacket` / `CommandOutputPacket` 跨版本双向转换覆盖新字段和输出类型名差异。
+- 内置网关运行时 `cvstone/gateway_runtime/`（`proxy.js`、`package.json`），启用时复制到插件目录，不再依赖 GitHub Release 下载；网关的 `downstream_version`、`upstream_version`、`login_protocol` 由服务端协议计算。
+- `tests/test_commands.py`：命令包全版本自往返、未知 value_type 降级、低版本源端归一化、ItemV4 空物品、AddPlayer 1.26.65 抓包回归。
+- `tests/data/addplayer_2225.bin`：真实 BDS 1.26.65 AddPlayer 抓包样本。
+
+### Fixed
+
+- StartGame 在 1.21.60（776）起不再写 `itemstates`，修正原 `<786` 判断。
+- ItemV4 起始协议改为 1.26.40（2168），空物品仍带 extra 长度前缀。
+- AbilityLayers 在 1.21.60（776）起增加 `vertical_fly_speed`，修复 AddPlayer 在 1.21.60+ 解码错位。
+- EntityMetadata 1.26.40+ 的 `legacy_type` 字节与 flags 处理。
+- `player_location(326)` 生成的 `MovePlayer(19)` 改为带防重入标记发送，避免 `PacketSendEvent` 再把它当 1.26 源包翻译。
+- `ResourcePackClientResponse(8)` 1.26.40（2168）起改为 varint 状态 + 状态名字符串 + 可选包列表：2168+ 的网关回包直接放行，低版本旧格式继续翻译，修复 1.16 客户端被 BDS 断开以及 2168+ 的升级失败告警。
+- 回归测试基线更新为 `ok=676 bad=0 skipped=44`。
+
 ## [1.3.0] - 2026-12-29
 
 ### Added
