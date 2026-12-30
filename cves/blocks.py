@@ -318,6 +318,7 @@ class RuntimeBlocks:
 
     # ------------------------------------------------------------------ 注册表
     def preload_registry(self):
+        loaded = 0
         try:
             from endstone.block import BlockType
 
@@ -326,10 +327,43 @@ class RuntimeBlocks:
                     bd = bt.create_block_data()
                     rid = int(bd.runtime_id) & 0xFFFFFFFF
                     self.by_rid.setdefault(rid, (bt.id, dict(bd.block_states)))
+                    loaded += 1
                 except Exception:
                     continue
         except Exception:
             pass
+        # Endstone 0.10 没有 BlockType/get_registry：用 BDS 自带 resource_packs/vanilla/blocks.json
+        # 的方块名逐个 create_block_data 拿默认态 runtime_id，先覆盖常见地形方块。
+        if loaded < 100:
+            try:
+                import re
+                from pathlib import Path as _P
+
+                roots = [_P.cwd(), _P.cwd() / "bedrock_server"]
+                roots += list(_P.cwd().parents)[:3]
+                data = None
+                for root in roots:
+                    f = root / "resource_packs" / "vanilla" / "blocks.json"
+                    if not f.exists():
+                        continue
+                    text = re.sub(r"//[^\n]*", "", f.read_text(encoding="utf-8", errors="ignore"))
+                    text = re.sub(r",\s*([}\]])", r"\1", text)
+                    data = json.loads(text)
+                    break
+                if isinstance(data, dict):
+                    for key in data:
+                        if key == "format_version" or not isinstance(key, str):
+                            continue
+                        name = key if ":" in key else "minecraft:" + key
+                        try:
+                            bd = self.server.create_block_data(name)
+                            rid = int(bd.runtime_id) & 0xFFFFFFFF
+                            self.by_rid.setdefault(rid, (name, dict(bd.block_states)))
+                            loaded += 1
+                        except Exception:
+                            continue
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------ 世界采样
     def dimension(self, dim_id):

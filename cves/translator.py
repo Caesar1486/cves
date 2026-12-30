@@ -47,6 +47,10 @@ def translate(payload: bytes, src_ver: int, dst_ver: int, name: str, ctx=None):
             return resource_pack_stack_419(info.get("version", "1.16.201"))
     elif dst_ver >= 428:
         if name == "StartGamePacket":
+            # 1.21.100–1.21.124 在 server_controlled_sound 前多一个 tick_death_systems bool；
+            # 同代 1.21.130 服务端去掉了它，其余字段完全一致：插一个 0 即可保留完整方块表/物品表。
+            if 827 <= dst_ver <= 860 and 860 < src_ver < 924 and len(payload) >= 1:
+                return payload[:-1] + b"\x00" + payload[-1:]
             return start_game_modern(payload, info, dst_ver)
         if name == "ResourcePacksInfoPacket":
             return resource_packs_info_for(dst_ver)
@@ -79,6 +83,9 @@ def translate(payload: bytes, src_ver: int, dst_ver: int, name: str, ctx=None):
                 else:
                     obj = levelchunk.convert(obj, src_ver, dst_ver, blocks.rid_to_state116(), lookup,
                                              valid_states=blocks.state116_set())
+                    obj = dict(obj)
+                    obj["subchunks"] = 16
+                    obj.pop("highest_subchunk_count", None)
             except Exception:
                 obj = dict(obj)
                 obj["data"] = b""

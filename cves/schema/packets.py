@@ -1234,17 +1234,22 @@ def start_game_419(data: bytes, info: dict | None = None) -> bytes:
 
 
 def level_chunk_decode(r, ver):
-    """LevelChunk 线格式：1.12 无维度；649+ 有维度；2168+ 有可选子区块上限；2225 有生物群系标记。"""
+    """LevelChunk 线格式。1.18.11（475）起 sub_chunk_count == -2 时跟一个 u16 highest_subchunk_count；
+    1.26.40（2168）起 highest 变为独立 option(zigzag32)，blobs 改成必写数组。"""
     o = {"x": r.varint(), "z": r.varint()}
     if ver >= 649:
         o["dimension_id"] = r.varint()
-    o["subchunks"] = r.uvarint()
+    sub = r.uvarint()
+    if 475 <= ver < 2168 and sub == 0xFFFFFFFE:
+        o["subchunks"] = -2
+        o["highest_subchunk_count"] = r.u16()
+    else:
+        o["subchunks"] = sub
     if ver >= 2168:
-        if r.bool():  # client_request_sub_chunk_limit 可选
-            o["subchunk_limit"] = r.varint()
+        if r.bool():
+            o["highest_subchunk_count"] = r.varint()
     o["caching"] = r.bool()
     if ver >= 2168:
-        # 1.26.40 起 blobs 必写（即使 caching=false 也有一个 0 计数）；1.26.30 及以前是 switch。
         n = r.uvarint()
         if n:
             o["blobs"] = [r.i64() for _ in range(n)]
@@ -1261,11 +1266,18 @@ def level_chunk_encode(w, o, ver):
     w.varint(o["x"]); w.varint(o["z"])
     if ver >= 649:
         w.varint(o.get("dimension_id", 0))
-    w.uvarint(o.get("subchunks", 0))
+    sub = o.get("subchunks", 0)
     if ver >= 2168:
-        w.bool("subchunk_limit" in o)
-        if "subchunk_limit" in o:
-            w.varint(o["subchunk_limit"])
+        w.uvarint(sub & 0xFFFFFFFF)
+        if "highest_subchunk_count" in o:
+            w.bool(True); w.varint(int(o["highest_subchunk_count"]))
+        else:
+            w.bool(False)
+    elif 475 <= ver < 2168 and (sub == -2 or (sub & 0xFFFFFFFF) == 0xFFFFFFFE):
+        w.uvarint(0xFFFFFFFE)
+        w.u16(int(o.get("highest_subchunk_count", 0)))
+    else:
+        w.uvarint(sub)
     w.bool(o.get("caching", False))
     blobs = o.get("blobs", [])
     if ver >= 2168:

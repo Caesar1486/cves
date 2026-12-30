@@ -3,6 +3,15 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.5] - 2026-12-30
+
+### Fixed
+
+- `LevelChunkPacket` 1.18.11（475）起的 `sub_chunk_count == -2` 头部：补读 `u16 highest_subchunk_count`，并在目标版本编码时按对应格式写回（1.21.130 → 1.21.60–1.21.124 等跨版本区块不再被截成空包）。
+- 1.21.100–1.21.124（827–860）目标保留 1.21.130 服务端原始 StartGame，并在末尾插入 `tick_death_systems` 字段，避免现代客户端卡在加载阶段或方块表丢失。
+- Endstone 0.10 没有 `BlockType` 注册表时从 BDS `resource_packs/vanilla/blocks.json` 预载默认方块态，1.21.130 服务端启动即可拿到完整地形方块名。
+- 1.16–1.21.130 服务端测试矩阵重新验证通过 1.21.130 上 1.16.201–1.21.130 客端进服与区块加载。
+
 ## [1.4.1] - 2026-12-30
 
 ### Changed
