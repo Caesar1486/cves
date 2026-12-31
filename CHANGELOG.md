@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.9] - 2026-12-31
+
+### Added
+
+- 支持 1.16.100（协议 419）：网关 `PROTO_TO_VERSION` 补上 419 映射，登录与 StartGame 复用 1.16.201 布局与数据表，协议号保持 419。
+- 新增 `tools/patch_client_116100.js`，为本地 `bedrock-protocol` 客户端补 1.16.100 schema，供 419 进服测试使用。
+
+### Fixed
+
+- 1.16.100 客户端经网关接入不再因为 `protocol 419` 没有版本映射而失败。在 Endstone 0.11.10 + BDS 1.26.45 上实测：join → start_game → 98 个区块 → spawn。
+
 ## [1.4.8] - 2026-12-31
 
 ### Fixed

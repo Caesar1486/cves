@@ -119,7 +119,7 @@ class Stats:
 class Bootstrap(Plugin):
     api_version = "0.11"
     prefix = "cves"
-    description = "跨版本协议支持：把 1.16.201–1.26.70 的客户端翻译到当前服务端协议"
+    description = "跨版本协议支持：把 1.16.100–1.26.70 的客户端翻译到当前服务端协议"
     authors = ["忧渊"]
     website = "https://github.com/Caesar1486"
 

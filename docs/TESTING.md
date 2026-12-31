@@ -1,3 +1,12 @@
+## 2026-12-31 · CVES 1.4.9 · 1.16.100（419）实测
+
+| 项目 | 结果 |
+| --- | --- |
+| 服务端 | Endstone 0.11.10 + BDS 1.26.45（协议 2169） |
+| 客户端 | 1.16.100（协议 419），`bedrock-protocol` 3.62.0 补 1.16.100 schema（`tools/patch_client_116100.js`） |
+| 链路 | 19142 网关 → 19134 服务端，网关日志 `protocol:419`，上游 1.26.45 |
+| 进服验收 | join → start_game → 98 个区块 → spawn，全部通过（`run419.log`） |
+
 # 测试记录
 
 所有结果出自本机实际运行，不是推演。模拟客户端是 Node 的 bedrock-protocol 3.59（1.16.201）；服务端是 Endstone 自带的 Linux BDS。
