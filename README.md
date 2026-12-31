@@ -2,7 +2,7 @@
 
 CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.100–1.26.70（协议 419–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
 
-当前版本 1.4.10。1.16.100–1.26.70 共 57 个正式版本均已覆盖：56 版本矩阵在 Endstone 0.11.10 + BDS 1.26.45（协议 2193）上跑通，1.16.100（419）在同环境单独实测通过；此前版本在 Endstone 0.11.16 + BDS 1.26.65（协议 2225）完成基线验证，1.21.130 服务端也跑过 1.16.201–1.21.130 矩阵。插件按 `server.protocol_version` 配置源协议，不把某个服务端协议写死在登录和 StartGame 流程里。
+当前版本 1.4.10。1.16.100–1.26.70 共 57 个正式版本均已覆盖：2026-12-31 在 Endstone 0.11.10 + BDS 1.26.45（协议 2193）上通过 57/57 全量矩阵，结果见 `docs/matrix-1.4.9.txt`；1.4.10 补旧服务端资源包/输入包兼容与自定义端口配置，核心测试 15 项通过。此前版本在 Endstone 0.11.16 + BDS 1.26.65（协议 2225）完成基线验证，1.21.130 服务端也跑过 1.16.201–1.21.130 矩阵。插件按 `server.protocol_version` 配置源协议，不把某个服务端协议写死在登录和 StartGame 流程里。
 
 ## 支持的客户端
 
@@ -119,7 +119,7 @@ python tests/test_commands.py   # test_commands ok
 python tests/test_protocol_2259.py  # 8 tests OK
 ```
 
-`matrix_test.py` 用 `bedrock-protocol` 模拟 1.16.201–1.26.70 共 56 个正式版本，经网关依次进服，检查 join、StartGame、区块包和玩家位置；1.16.100（419）用 `tools/patch_client_116100.js` 补上客户端 schema 后单独实测。2026-12-31 在 Endstone 0.11.10 + BDS 1.26.45 上 56/56 加 1.16.100 全部通过，每版均完成区块同步（80–135 个区块），结果见 `docs/matrix-1.4.9.txt`、`docs/matrix-1.4.8.txt`；1.4.0 的 1.26.65 基线记录在 `docs/matrix-1.4.0.txt`。
+`matrix_test.py` 用 `bedrock-protocol` 模拟 1.16.100–1.26.70 共 57 个正式版本，经网关依次进服，检查 join、StartGame、区块包和玩家位置；1.16.100（419）由 `tools/patch_client_116100.js` 补客户端 schema。2026-12-31 在 Endstone 0.11.10 + BDS 1.26.45 上 57/57 全部通过，每版均完成 StartGame 和区块同步，结果见 `docs/matrix-1.4.9.txt`；1.4.8 的 56 版本记录在 `docs/matrix-1.4.8.txt`，1.4.0 的 1.26.65 基线记录在 `docs/matrix-1.4.0.txt`。
 
 ## 已修复的关键兼容点
 
