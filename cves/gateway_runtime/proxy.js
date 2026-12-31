@@ -71,7 +71,7 @@ function makeAuth (self, opts) {
     raw_move_vector: { x: 0, z: 0 }
   }
   try {
-    const buf = authSerializer.createPacketBuffer({ name: 'player_auth_input', params })
+    const buf = authSerializerFor(self).createPacketBuffer({ name: 'player_auth_input', params })
     self.upstream?.sendBuffer(buf, true)
     // auth 每 50ms 一次，逐条落盘一天能写几百 MB；没有方块动作时一秒最多记一条
     const now = Date.now()
@@ -91,6 +91,18 @@ const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
 const upstreamVersion = cfg.upstream_version || '1.26.60'
 const upstreamProtocol = Number(Versions[upstreamVersion] || 2225)
 const authSerializer = createSerializer(upstreamVersion)
+const authSerializers = new Map()
+// 1.26.51（2193）的 PlayerAuthInput 布局与 1.26.45/1.26.60 不同（input_data 去掉了 option 包装，
+// 若干 *_presence 字段也合并进 option）。上游连接已按客户端协议解包，认证包也必须按客户端协议序列化。
+function authSerializerFor (self) {
+  const proto = self && self._protocol
+  if (proto === 2193) {
+    const ver = self._clientVersion || '1.26.51'
+    if (!authSerializers.has(ver)) authSerializers.set(ver, createSerializer(ver))
+    return authSerializers.get(ver)
+  }
+  return authSerializer
+}
 const upstreamDeserializer = createDeserializer(upstreamVersion)
 if (!cfg.gateway_enabled) {
   console.log('[gateway] gateway_enabled=false，退出')
@@ -281,7 +293,7 @@ class GatewayPlayer extends RelayPlayer {
         // 1.16 的 set_local_player_as_initialized 不能直接透传给 1.26；
         // 用 1.26 serializer 补一个，否则 BDS 不进入可交互状态，动作会被静默忽略。
         try {
-          const buf = authSerializer.createPacketBuffer({ name: 'set_local_player_as_initialized', params: { runtime_entity_id: Number(p.runtime_entity_id) } })
+          const buf = authSerializerFor(this).createPacketBuffer({ name: 'set_local_player_as_initialized', params: { runtime_entity_id: Number(p.runtime_entity_id) } })
           this.upstream?.sendBuffer(buf, true)
           logLine({ event: 'auth_initialized', address: this.connection.address, rid: Number(p.runtime_entity_id) })
         } catch (e) { logLine({ event: 'auth_init_error', address: this.connection.address, error: String(e) }) }
