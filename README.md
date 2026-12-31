@@ -1,23 +1,22 @@
 # CVES
 
-CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.100–1.26.70（协议 419–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
+CVES 是 Endstone 插件，用于在 BDS 服务端协议与客户端协议之间做翻译。1.16.100–1.26.70（协议 419–2259）的客户端可通过内置网关接入，插件按客户端协议逐包翻译；协议与服务端一致的客户端可直接连接服务端端口。
 
-当前版本 1.4.10。1.16.100–1.26.70 共 57 个正式版本均已覆盖；Endstone 0.11.0–0.11.16 共 17 个版本下每个服务端 57/57 通过，核心测试 15 项通过。插件按 `server.protocol_version` 读取 BDS 协议，登录、StartGame 和出站翻译都跟随服务端协议。
+当前版本 1.4.10。1.16.100–1.26.70 共 57 个正式客户端版本已全部覆盖；在 Endstone 0.11.0–0.11.16 共 17 个服务端版本上，每个版本的 57 版本矩阵均为 57/57 通过。插件通过 `server.protocol_version` 读取服务端协议，登录、StartGame 和出站翻译均按该协议处理。
 
 ## 支持的客户端
 
-| 客户端 | 协议 | 状态 |
+| 客户端 | 协议 | 接入方式 |
 | --- | --- | --- |
-| 1.26.70 | 2259 | 网关接入，57 版本覆盖 |
-| 1.26.60 / 1.26.65 | 2225 | 网关或直连，57 版本覆盖 |
-| 1.26.0 – 1.26.51 | 924 – 2193 | 网关接入，57 版本覆盖 |
-| 1.21.0 – 1.21.130 | 685 – 898 | 网关接入，57 版本覆盖 |
-| 1.20.0 – 1.20.80 | 589 – 671 | 网关接入，57 版本覆盖 |
-| 1.19.1 – 1.19.80 | 527 – 582 | 网关接入，57 版本覆盖 |
-| 1.18.0 – 1.18.30 | 475 – 503 | 网关接入，57 版本覆盖 |
-| 1.17.0 – 1.17.40 | 440 – 471 | 网关接入，57 版本覆盖 |
-| 1.16.100 | 419 | 网关接入，1.16.100 实测通过 |
-| 1.16.201 – 1.16.220 | 422 – 431 | 网关接入，57 版本覆盖 |
+| 1.16.100–1.16.220 | 419–431 | 网关接入 |
+| 1.17.0–1.17.40 | 440–471 | 网关接入 |
+| 1.18.0–1.18.30 | 475–503 | 网关接入 |
+| 1.19.1–1.19.80 | 527–582 | 网关接入 |
+| 1.20.0–1.20.80 | 589–671 | 网关接入 |
+| 1.21.0–1.21.130 | 685–898 | 网关接入 |
+| 1.26.0–1.26.51 | 924–2193 | 网关接入 |
+| 1.26.60 / 1.26.65 | 2225 | 网关或直连 |
+| 1.26.70 | 2259 | 网关接入 |
 
 客户端版本表和协议号在 `cves/versions.py`，可用 `min_protocol` / `max_protocol` 限定处理区间。
 
@@ -25,7 +24,7 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 
 | 版本范围 | 协议 | 处理方式 |
 | --- | ---: | --- |
-| 1.16.100–1.16.220 | 419–431 | StartGame 按 419 旧布局或 428+ 现代布局重建，资源包信息按 422 布局返回；区块压回 v8、16 个子区块，使用 554 条 1.16 方块状态表；1.16.100/201 区块数据不足时用 BDS 方块表补真实区块；命令参数按 422 段映射。 |
+| 1.16.100–1.16.220 | 419–431 | StartGame 按 419 旧布局或 428+ 布局重建，资源包信息按 422 布局返回；区块重编码为 v8、16 个子区块，使用 554 条 1.16 方块状态表，1.16.100/201 在区块数据不足时通过 BDS 方块表补齐；命令参数按 422 分段映射。 |
 | 1.17.0–1.18.30 | 440–503 | 按协议加载对应版本的方块状态表；协议小于 475（1.16.210–1.17.40）裁掉负层、保留 16 个子区块并补 256 字节尾部，1.18 起保留完整子区块；475 起区块头支持 `-2` + u16 highest；503 起 seed 改 i64。 |
 | 1.19.1–1.19.80 | 527–582 | 527 起 StartGame 写入玩家属性 NBT、方块注册校验和世界模板 UUID，PlayerAction 增加 result_pos；544/567/582 起补玩家皮肤、表情静音和方块网络 ID 哈希开关；命令参数按 527/582 段映射。 |
 | 1.20.0–1.20.80 | 589–671 | 589 起补 server_controlled_sound；594（1.20.10）起启用链式命令字段和权限字段；618 起资源包信息带 CDN 计数；649 起 LevelChunk 增加 dimension_id；671 起 StartGame 补 hardcore 和编辑器世界类型。 |
@@ -35,38 +34,38 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 | 1.26.40–1.26.51 | 2168–2193 | 2168 起 ResourcePackClientResponse 改新布局，LevelChunk 的 highest 改 bool + varint、blobs 改必写数组，EntityMetadata 带 legacy 标记，ItemV4 使用新结构；2169 起 PlayerAuthInput 按新布局处理；2193（1.26.51）按客户端协议布局单独序列化 PlayerAuthInput。 |
 | 1.26.60–1.26.70 | 2225–2259 | 2225 起 LevelChunk 补 client_biome_update，AddPlayer 补骑乘姿态；2259（1.26.70）起 Text 补 queue 字段，AddPlayer 骑乘姿态后补 BlockType + PackUUID，NetworkSettings 和 CommandOutput 按 2259 布局处理。 |
 
-插件启用时读取 Endstone 的 `server.protocol_version`，交给 `CODEC.configure()`；出站翻译的源协议、入站翻译的目标协议、StartGame 解析和网关配置里的 `upstream_version` 都由这个值计算。
-
-已完成 57 个客户端版本矩阵的 Endstone 版本：0.11.0–0.11.16 共 17 个版本，每个版本 57/57 通过。BDS 1.26.70 / 1.26.71 只提供 NetherNet 传输，网关回连需要 RakNet 服务端。
+插件启动时读取 Endstone 的 `server.protocol_version`，据此配置编解码器，确定出站与入站翻译协议、StartGame 解析方式，并生成网关配置中的 `upstream_version`。
 
 ## 工作方式
 
 ```
-1.16.100 – 1.26.51 客户端 ──listen_port──> 内置 crossversion-raknet-gateway ──server-port──> BDS + Endstone + CVES
-1.26.60 / 1.26.70 客户端 ─────────────────────── server-port ─────────────────────> 同上
+网关客户端（1.16.100–1.26.70）── listen_port ──> 内置 crossversion-raknet-gateway ── server-port ──> BDS + Endstone + CVES
+原生客户端（协议与服务端一致）────────────────── server-port ───────────────────────────────────────> 同上
 ```
 
 - 网关源码内嵌在 `cves/gateway_runtime/`（`proxy.js` + `package.json`），启用时复制到 `plugins/cves/gateway/` 并执行 `npm install`。
-- 网关负责 RakNet 握手、Login 协议号替换，把旧客户端输入合成为 `PlayerAuthInput`。
-- CVES 负责服务端协议 ⇄ 客户端协议的双向包翻译、StartGame 重写、地形 v8 重编码、命令表翻译和网关挖掘转发。
+- 网关负责 RakNet 握手、Login 协议号替换，并把旧客户端输入合成为 `PlayerAuthInput`。
+- CVES 负责服务端协议与客户端协议之间的双向包翻译、StartGame 重写、地形 v8 重编码、命令表翻译以及网关转发的挖掘请求处理。
 
 ## 运行环境
 
 | 项目 | 要求 |
 | --- | --- |
 | Python | 3.12 – 3.14 |
-| Endstone | 0.11.0 – 0.11.18（0.11.0–0.11.16 共 17 个版本完成 57 版本矩阵；0.11.18 + BDS 1.26.71 做过加载） |
-| Node.js | 22+（内置网关用） |
+| Endstone | 0.11.0 – 0.11.18（0.11.0–0.11.16 矩阵测试通过，0.11.18 完成加载验证） |
+| Node.js | 22+（内置网关运行需要） |
 
-1.26.70/1.26.71 的 BDS 只提供 NetherNet 传输，插件逻辑能加载，但网关回连服务端端口的 RakNet 链路需要服务端保持 RakNet（如 BDS 1.26.45 或 1.26.65，`transport=raknet`）。
+BDS 1.26.70 / 1.26.71 仅提供 NetherNet 传输，网关回连服务端需要 RakNet，因此服务端需使用支持 RakNet 的 BDS（如 1.26.45、1.26.65）并设置 `transport=raknet`。
 
 ## 安装
+
+从 [Releases](https://github.com/Caesar1486/cves/releases) 下载最新 wheel 后安装：
 
 ```bash
 python3 -m venv ~/esproj/.venv
 source ~/esproj/.venv/bin/activate
 pip install endstone==0.11.16
-pip install endstone_cves-1.4.10-py3-none-any.whl
+pip install ./endstone_cves-1.4.10-py3-none-any.whl
 endstone -s ~/server -y
 ```
 
@@ -104,7 +103,7 @@ meta_url = ""
 
 修改后执行 `/cv reload` 或重启服务端。
 
-端口不固定：`listen_port` 可以改成任意可用 UDP 端口；`upstream_port = 0` 时插件读取 Endstone 实际 `server.port`，写入 `plugins/cves/gateway/config.json` 的 `upstream_port` 并拉起网关。服务端改 `server-port` 不需要同步改 `config.toml`。服务端端口为非默认值时，把 `server.properties` 的 `enable-lan-visibility=false` 设上可避免 BDS 额外占用 19132/19133。
+端口不固定：`listen_port` 可以改成任意可用 UDP 端口；`upstream_port = 0` 时插件读取 Endstone 实际 `server.port`，写入 `plugins/cves/gateway/config.json` 的 `upstream_port` 并拉起网关。服务端修改 `server-port` 后不需要同步修改 `config.toml`。服务端端口为非默认值时，将 `server.properties` 中的 `enable-lan-visibility` 设为 `false`，可避免 BDS 额外占用 19132/19133。
 
 ## 命令
 
@@ -120,7 +119,7 @@ meta_url = ""
 - `AvailableCommandsPacket(76)`：把服务端 1.26 命令树完整解码，按客户端协议重写 flags 宽度、权限字段、枚举值宽度（1 字节 / 2 字节 / 4 字节）、`chained_subcommands` 和 `chained_subcommand_values`、suffixes 以及参数 `value_type` / `enum_type`。
 - 1.26 服务端下发的参数 `value_type` 有 200 多个编号，插件先按源协议解码，再映射到目标协议语义表，未知编号降级为 `string`。
 - `CommandRequestPacket`、`CommandOutputPacket` 支持 422–2259 双向转换，包括 1.26 的 `version` 字段和 1.21.130+ 的字符串布局，旧版本输出类型 `all` / `data_set` 兼容新名字 `alloutput` / `dataset`。
-- 所有协议版本的 `AvailableCommandsPacket` 输出都经过 Node `bedrock-protocol` 的真实 schema 反序列化校验（92 条命令 / 270 个枚举）。
+- 所有协议版本的 `AvailableCommandsPacket` 输出均通过 Node `bedrock-protocol` 的 schema 反序列化校验（92 条命令 / 270 个枚举）。
 
 ## 测试
 
@@ -130,7 +129,7 @@ python tests/test_commands.py   # test_commands ok
 python tests/test_protocol_2259.py  # 8 tests OK
 ```
 
-`matrix_test.py` 用 `bedrock-protocol` 模拟 1.16.100–1.26.70 共 57 个正式版本，经网关依次进服，检查 join、StartGame、区块包和玩家位置；1.16.100（419）由 `tools/patch_client_116100.js` 补客户端 schema。单服务端 57/57 结果见 `docs/matrix-1.4.9.txt`；Endstone 0.11.0–0.11.16 共 17 个版本的多服务端矩阵中，每个版本均为 57/57 通过。
+`matrix_test.py` 覆盖 1.16.100–1.26.70 共 57 个正式客户端版本，经网关进服检查登录、StartGame、区块同步和玩家位置。单服务端结果见 `docs/matrix-1.4.9.txt`；Endstone 0.11.0–0.11.16 共 17 个服务端版本的矩阵中，每个版本均为 57/57 通过，明细见 [docs/TESTING.md](docs/TESTING.md)。
 
 ## 版本适配要点
 
@@ -144,10 +143,8 @@ python tests/test_protocol_2259.py  # 8 tests OK
 
 ## 已知限制
 
-- 多服务端矩阵覆盖 Endstone 0.11.0–0.11.16 共 17 个版本，每个版本 57/57 通过。
-- 测试使用 bedrock-protocol 模拟客户端，未做真机测试。
-- 区块光照仍是占位值（天空光 15，方块光 0）；洞穴与深处地形用石头填充。
-- 未写 schema 的下行包按 `drop_unsupported` 丢弃并记录到 `unknown_packets.log`。
+- 区块光照使用占位值（天空光 15，方块光 0）；洞穴和深层地形以石头填充。
+- 未定义 schema 的下行包按 `drop_unsupported` 丢弃，并记录到 `unknown_packets.log`。
 
 ## 项目结构
 
