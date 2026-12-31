@@ -88,7 +88,38 @@ class Config:
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            DEFAULT_TEMPLATE.replace('mode = "translate"', f'mode = "{self.mode}"'),
+            f"""# CVES 配置文件
+# mode: translate = 实际翻译包；monitor = 只统计不改包
+[general]
+enabled = {str(self.enabled).lower()}
+mode = "{self.mode}"
+# 低于该协议的客户端不做处理；超出支持区间直接原样放行
+min_protocol = {self.min_protocol}
+max_protocol = {self.max_protocol}
+
+[behavior]
+# 收包翻译失败时：true = 原样放行（更宽容），false = 丢弃
+passthrough_on_error = {str(self.passthrough_on_error).lower()}
+# 发包无法翻译时丢弃（老客户端不认识的新包必须丢）
+drop_unsupported = {str(self.drop_unsupported).lower()}
+
+[log]
+# 每个（协议, 包）只提示一次，避免刷屏
+log_unknown = {str(self.log_unknown).lower()}
+
+[gateway]
+# 插件启用时自动拉起内置 crossversion-raknet-gateway（需要本机有 Node.js 22+）。
+# gateway_runtime 会复制到 plugins/cves/gateway/ 并 npm install。
+auto_launch = {str(self.gateway_auto_launch).lower()}
+# 旧客户端连这个端口，可改成任意可用 UDP 端口；已有服务在监听时不会重复拉起
+listen_port = {self.gateway_listen_port}
+# 上游 BDS 端口；0 = 自动读取服务端实际端口并写入 gateway/config.json
+upstream_port = {self.gateway_upstream_port}
+# 仅当包内 gateway_runtime 缺失时，作为下载兜底
+release = "{self.gateway_release}"
+# 网关的会话元数据地址，一般留空
+meta_url = "{self.gateway_meta_url}"
+""",
             encoding="utf-8",
         )
 
