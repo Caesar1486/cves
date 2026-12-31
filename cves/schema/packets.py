@@ -1048,12 +1048,10 @@ def add_player_decode(r, ver):
         o["command_perm"] = r.u8()
         o["abilities"] = _read_abilities(r, ver)
         o["links"] = _read_links(r, ver)
-        if ver >= 2225 and r.bool():
-            o["passenger_of_block"] = {
-                "pos": (r.varint(), r.varint(), r.varint()),
-                "offset": r.vec3(), "rotation": r.f32(),
-                "rotation_limit": r.f32(), "emote_type": r.u8(),
-            }
+        if ver >= 2225:
+            passenger = _read_passenger(r, ver)
+            if passenger:
+                o["passenger"] = passenger
         o["device"] = r.string()
         o["device_os"] = r.i32() if r.i + 4 <= len(r.b) else 0
         return o
@@ -1097,13 +1095,7 @@ def add_player_encode(w, o, ver):
         _write_abilities(w, o.get("abilities"), ver)
         _write_links(w, o.get("links"), ver)
         if ver >= 2225:
-            pob = o.get("passenger_of_block")
-            w.bool(bool(pob))
-            if pob:
-                px, py, pz = pob["pos"]
-                w.varint(px); w.varint(py); w.varint(pz)
-                w.vec3(pob["offset"]); w.f32(pob["rotation"])
-                w.f32(pob["rotation_limit"]); w.u8(pob["emote_type"])
+            _write_passenger(w, o.get("passenger"), ver)
         w.string(o.get("device", ""))
         w.i32(int(o.get("device_os", 0)))
         return

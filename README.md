@@ -2,21 +2,21 @@
 
 CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.201–1.26.70（协议 422–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
 
-当前版本 1.4.0，真机测试服务端为 Endstone 0.11.16 + BDS 1.26.65（协议 2225）。插件按 `server.protocol_version` 配置源协议，不把 2225 写死在登录和 StartGame 流程里。
+当前版本 1.4.8。最新 56 版本客户端矩阵在 Endstone 0.11.10 + BDS 1.26.45（协议 2193）上跑通；此前版本在 Endstone 0.11.16 + BDS 1.26.65（协议 2225）完成基线验证，1.21.130 服务端也跑过 1.16.201–1.21.130 矩阵。插件按 `server.protocol_version` 配置源协议，不把某个服务端协议写死在登录和 StartGame 流程里。
 
 ## 支持的客户端
 
 | 客户端 | 协议 | 状态 |
 | --- | --- | --- |
-| 1.26.70 | 2259 | 网关接入，矩阵测试通过 |
-| 1.26.60 / 1.26.65 | 2225 | 网关或直连，矩阵测试通过 |
-| 1.26.0 – 1.26.51 | 924 – 2193 | 网关接入，矩阵测试通过 |
-| 1.21.0 – 1.21.130 | 685 – 898 | 网关接入，矩阵测试通过 |
-| 1.20.0 – 1.20.80 | 589 – 686 | 网关接入，矩阵测试通过 |
-| 1.19.1 – 1.19.80 | 527 – 589 | 网关接入，矩阵测试通过 |
-| 1.18.0 – 1.18.30 | 475 – 503 | 网关接入，矩阵测试通过 |
-| 1.17.0 – 1.17.40 | 440 – 475 | 网关接入，矩阵测试通过 |
-| 1.16.201 – 1.16.220 | 422 – 431 | 网关接入，矩阵测试通过 |
+| 1.26.70 | 2259 | 网关接入，56 版本矩阵通过 |
+| 1.26.60 / 1.26.65 | 2225 | 网关或直连，56 版本矩阵通过 |
+| 1.26.0 – 1.26.51 | 924 – 2193 | 网关接入，56 版本矩阵通过 |
+| 1.21.0 – 1.21.130 | 685 – 898 | 网关接入，56 版本矩阵通过 |
+| 1.20.0 – 1.20.80 | 589 – 686 | 网关接入，56 版本矩阵通过 |
+| 1.19.1 – 1.19.80 | 527 – 589 | 网关接入，56 版本矩阵通过 |
+| 1.18.0 – 1.18.30 | 475 – 503 | 网关接入，56 版本矩阵通过 |
+| 1.17.0 – 1.17.40 | 440 – 475 | 网关接入，56 版本矩阵通过 |
+| 1.16.201 – 1.16.220 | 422 – 431 | 网关接入，56 版本矩阵通过 |
 
 客户端版本表和协议号在 `cves/versions.py`，可用 `min_protocol` / `max_protocol` 限定处理区间。
 
@@ -24,8 +24,8 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 
 插件启用时读取 Endstone 的 `server.protocol_version`，交给 `CODEC.configure()`，出站翻译的源协议、入站翻译的目标协议和 StartGame 解析都使用这个值；网关配置里的 `upstream_version` 由 `nearest_release(server_protocol)` 计算。
 
-- 已实机验证：BDS 1.26.65 / 协议 2225。
-- 按服务端协议分支的 schema、`value_type` 编号表（422/428/503/527/582/975 段）、BlockCoordinates 等字段规则都在代码里；低版本 BDS 的完整启动和进服流程尚未逐版本实机验收，升级前请先在对应服务端上跑一遍 `tests/` 和 `matrix_test.py`。
+- 已完成 56 客户端版本矩阵的服务端：BDS 1.26.45 / 协议 2193（全量 56 版本）；BDS 1.21.130 / 协议 898（1.16.201–1.21.130）；BDS 1.26.65 / 协议 2225（1.3.0 基线）。
+- 按服务端协议分支的 schema、`value_type` 编号表（422/428/503/527/582/975 段）、BlockCoordinates 等字段规则都在代码里；其它 BDS 版本升级前请先在对应服务端上跑一遍 `tests/` 和矩阵脚本。
 
 ## 工作方式
 
@@ -43,10 +43,10 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 | 项目 | 要求 |
 | --- | --- |
 | Python | 3.12 – 3.14 |
-| Endstone | 0.11.16（BDS 1.26.65，协议 2225） |
+| Endstone | 0.11.10 – 0.11.18（矩阵基线 0.11.10 + BDS 1.26.45；0.11.16 + BDS 1.26.65 做过基线；0.11.18 + BDS 1.26.71 做过加载） |
 | Node.js | 22+（内置网关用） |
 
-1.26.70/1.26.71 的 BDS 只提供 NetherNet 传输，插件逻辑能加载，但网关回连 19132 的 RakNet 链路需要服务端保持 RakNet（Endstone 0.11.16 + BDS 1.26.65，`transport=raknet`）。
+1.26.70/1.26.71 的 BDS 只提供 NetherNet 传输，插件逻辑能加载，但网关回连 19132 的 RakNet 链路需要服务端保持 RakNet（如 BDS 1.26.45 或 1.26.65，`transport=raknet`）。
 
 ## 安装
 
@@ -54,14 +54,14 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 python3 -m venv ~/esproj/.venv
 source ~/esproj/.venv/bin/activate
 pip install endstone==0.11.16
-pip install endstone_cves-1.4.0-py3-none-any.whl
+pip install endstone_cves-1.4.8-py3-none-any.whl
 endstone -s ~/server -y
 ```
 
 启动日志出现下面这一行即加载成功，括号里的协议号随服务端变化：
 
 ```
-[cves] CVES 已启用：服务端 26.65（协议 2225 / 翻译目标 2225），支持 291–2259，模式 translate
+[cves] CVES 已启用：服务端 26.45（协议 2193 / 翻译目标 2193），支持 291–2259，模式 translate
 ```
 
 ## 配置
@@ -111,17 +111,18 @@ meta_url = ""
 ## 测试
 
 ```bash
-python tests/test_registry.py   # ok=676 bad=0 skipped=44
+python tests/test_registry.py   # ok=678 bad=0 skipped=42
 python tests/test_commands.py   # test_commands ok
+python tests/test_protocol_2259.py  # 8 tests OK
 ```
 
-`matrix_test.py` 用 `bedrock-protocol` 模拟 1.16.201–1.26.70 共 56 个协议版本，经网关 19140 依次进服，检查 join、StartGame、区块包和玩家位置。2026-12-30 在 Endstone 0.11.16 + BDS 1.26.65 上跑完 56/56 通过，结果见 `docs/matrix-1.4.0.txt`。
+`matrix_test.py` 用 `bedrock-protocol` 模拟 1.16.201–1.26.70 共 56 个正式版本，经网关依次进服，检查 join、StartGame、区块包和玩家位置。2026-12-31 在 Endstone 0.11.10 + BDS 1.26.45 上跑完 56/56 通过，每版均完成区块同步（80–135 个区块），结果见 `docs/matrix-1.4.8.txt`；1.4.0 的 1.26.65 基线记录在 `docs/matrix-1.4.0.txt`。
 
 ## 已修复的关键兼容点
 
 - StartGame：1.21.60（776）起不再写 `itemstates`；各版本 level info、block properties、实验项和 gamerules 按目标协议重写。
 - ItemV4：1.26.40（2168）起使用 `i16 network_id + u16 count + varint metadata + bool has_stack_id + varint block_runtime_id + 长度前缀 extra`，空物品也写 extra 长度前缀。
-- AddPlayer：AbilityLayers 在 1.21.60（776）增加 `vertical_fly_speed`；1.26.60 增加 `passenger_of_block`；1.26.40 起 DeviceOS 为 optionalOnRemaining。
+- AddPlayer：AbilityLayers 在 1.21.60（776）增加 `vertical_fly_speed`；1.26.60 增加 `passenger_of_block`；2259 骑乘方块再补 `BlockType(u64) + PackUUID(16B)`；1.26.40 起 DeviceOS 为 optionalOnRemaining。
 - EntityMetadata：1.26.40（2168）起每项带 `legacy_type` 字节；flags / flags_extended 按 zigzag64 读取。
 - MovePlayer：1.26.40（2168）起 teleport 前带 bool 存在位；`player_location(326)` 转 `MovePlayer(19)` 的预编码包带防重入标记，避免二次翻译。
 - Link：1.21.20（712）起带 `angular_velocity`。
@@ -129,7 +130,8 @@ python tests/test_commands.py   # test_commands ok
 
 ## 已知限制
 
-- 目前只真机验证了 1.26.65 服务端（协议 2225）的完整进服流程和 56 个客户端协议矩阵；旧版 BDS 服务端尚未逐版本实机验收。
+- 56 个客户端版本矩阵已在 BDS 1.26.45 上全过，1.21.130 服务端跑过 1.16.201–1.21.130，1.26.65 做过 1.3.0 基线；BDS 每个小版本尚未逐个验收。
+- 客户端实测为 bedrock-protocol 模拟客户端，不是真机。
 - 区块光照仍是占位值（天空光 15，方块光 0）；洞穴与深处地形用石头填充。
 - 未写 schema 的下行包按 `drop_unsupported` 丢弃并记录到 `unknown_packets.log`。
 

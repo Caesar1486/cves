@@ -9,6 +9,7 @@
 
 - 网关合成的 `PlayerAuthInput` 改为按客户端实际协议序列化：1.26.51（2193）的 `PlayerAuthInput` 与 1.26.45/1.26.60 布局不同（`input_data` 去掉 option 包装，`*_presence` 合并进各 option 字段），此前固定按上游 1.26.45 布局编码会导致 26.45 服务端上 1.26.51 客户端进服位置异常、拿不到 `player_spawn` 并断开。
 - 1.26.51 客户端经网关接入 26.45 服务端不再依赖 `input_data` 兼容布局，服务端可正常完成玩家生成与区块同步。
+- 补齐 2259 `AddPlayerPacket` 骑乘方块的 `BlockType(u64) + PackUUID(16B)` 解码与编码，1.26.70 服务端下发骑乘玩家数据时不再错位；回归测试 `tests/test_protocol_2259.py` 8 项全过。
 
 ## [1.4.7] - 2026-12-31
 
