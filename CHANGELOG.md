@@ -3,6 +3,13 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.7] - 2026-12-31
+
+### Fixed
+
+- 2168+ 服务端向 2168 以下客户端跨代时，整包丢弃 `CraftingDataPacket`（ID 52）和 `CreativeContentPacket`（ID 145）：1.26.40 起配方表和创造物品栏都换成新布局，旧网关按 1.26.30 schema 解析会抛 `ItemLegacy`/`ItemExtraDataWithoutBlockingTick` 越界错误并断线；两包都不是进服与区块同步的必需数据。
+- 旧协议会话（<2168，含 1.26.30 / 1001）收到网关合成的 1.26 布局 `PlayerAuthInput` 时，由 CVES 消费挖掘动作后取消该包，不再交给 BDS 按旧声明协议重复解码，修复 26.45 服务端上 1.26.30 客户端进服约 1 秒后被断开的问题。
+
 ## [1.4.6] - 2026-12-30
 
 ### Fixed

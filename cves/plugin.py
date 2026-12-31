@@ -474,6 +474,14 @@ class Bootstrap(Plugin):
                 self._handle_gateway_auth(payload, address)
             except Exception as exc:  # noqa: BLE001
                 self.logger.info(f"[dig] AuthInput 解析失败 {type(exc).__name__}: {exc}")
+            # 网关合成的 PlayerAuthInput 固定按 1.26（2169+）布局编码；当会话声明的是
+            # 1.26.30（1001）等旧协议时，BDS 传输层按声明协议解析会判定包体非法并直接断开。
+            # 旧协议会话里这包只用来驱动网关挖掘和移动，已经由 _handle_gateway_auth 消费，
+            # 不再交给 BDS 重复解码。2169+ 协议保持透传。
+            if protocol < 2168:
+                event.cancel()
+                self.stats.dropped_in += 1
+                self._traffic(protocol, packet_id, "PlayerAuthInputPacket", len(payload), "in-gateway-auth-drop")
             return
         name = packet_name(packet_id, protocol)
         if name is not None and has_schema(name):
@@ -742,6 +750,20 @@ class Bootstrap(Plugin):
             return
         name = pname
         size = len(event.payload)
+        # 26.40（2168）起 crafting_data 的配方表整体换成新布局（12 组配方数组 + ItemV4），
+        # 与 26.30 及更早的单 Recipes 结构完全不兼容；原样透传会让网关按旧 schema 解析时
+        # 在 ItemLegacy/ItemExtraData 上抛错并断开连接。配方数据不影响进服与世界同步，
+        # 跨代时整包丢弃，等专用配方降级翻译落地后再补。
+        if protocol < 2168 and CODEC.server_protocol >= 2168 and event.packet_id in (52, 145):
+            # 52=crafting_data，145=creative_content。26.40 起这两包都换成了新字节布局
+            # （配方表改成分组数组，创造物品栏分组 category 变 u8 且物品条目混用旧/新 Item），
+            # 26.30 及更早的网关/客户端按旧 schema 解析会抛 ItemLegacy/ItemExtraData 越界错误并断线。
+            # 二者都是非进服必需数据：跨代时整包丢弃，避免阻断进服和区块同步。
+            event.cancel()
+            self.stats.dropped_out += 1
+            pkt_label = "CraftingDataPacket" if event.packet_id == 52 else "CreativeContentPacket"
+            self._traffic(protocol, event.packet_id, pkt_label, size, "drop-itemv4-layout")
+            return
         if event.packet_id == 11:
             self.logger.info(f"[spawn] 收到 StartGame 原始包 {len(event.payload)} 字节，开始同步真实 spawn")
             try:
