@@ -130,6 +130,7 @@ meta_url = ""
 ## 版本适配要点
 
 - StartGame：1.21.60（776）起不再写 `itemstates`；各版本 level info、block properties、实验项和 gamerules 按目标协议重写。
+- 高度与坐标：协议低于 475（1.16.100–1.17.40）的客户端世界高度为 0–255，BDS 为 -64–319；区块裁掉负层、保留 16 个子区块并补 256 字节尾部，StartGame 的出生点和玩家 Y 坐标 +64，网关上行时再减 64。1.18 起两端同为 -64–319，保留完整子区块，不再偏移。
 - ItemV4：1.26.40（2168）起使用 `i16 network_id + u16 count + varint metadata + bool has_stack_id + varint block_runtime_id + 长度前缀 extra`，空物品也写 extra 长度前缀。
 - AddPlayer：AbilityLayers 在 1.21.60（776）增加 `vertical_fly_speed`；1.26.60 增加 `passenger_of_block`；2259 骑乘方块再补 `BlockType(u64) + PackUUID(16B)`；1.26.40 起 DeviceOS 为 optionalOnRemaining。
 - EntityMetadata：1.26.40（2168）起每项带 `legacy_type` 字节；flags / flags_extended 按 zigzag64 读取。
