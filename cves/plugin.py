@@ -459,10 +459,16 @@ class Bootstrap(Plugin):
             return
         if self.cfg.mode != "translate":
             return
-        # 1.26.40（2168）起 ResourcePackClientResponse 改成 varint 状态 + 状态名 + 可选包列表，
-        # 网关合成的回包已按这个格式写好，直接放给 BDS；2168 以下的旧格式仍走下面的翻译。
+        # 1.26.40（2168）起 ResourcePackClientResponse 改成 varint 状态 + 状态名 + 可选包列表。
+        # 服务端也是 2168+ 时网关合成的完成回包直接放行；服务端更老时必须改写成
+        # 旧布局（u8 状态 + u16 包数量），否则旧 BDS 会以协议错误断开。
         if packet_id == 8 and protocol >= 2168:
-            self._traffic(protocol, packet_id, "ResourcePackClientResponsePacket", len(payload), "in-pass")
+            if CODEC.server_protocol >= 2168:
+                self._traffic(protocol, packet_id, "ResourcePackClientResponsePacket", len(payload), "in-pass")
+            else:
+                event.payload = b"\x04\x00\x00"
+                self.stats.translated_in += 1
+                self._traffic(protocol, packet_id, "ResourcePackClientResponsePacket", len(event.payload), "in-trans")
             return
         # 网关已把 1.16 的 move_player/player_action 换成 1.26 的 PlayerAuthInput，
         # 这个包是 1.26 结构，不能再按 422 schema 解一遍；直接放给 BDS。
@@ -474,11 +480,12 @@ class Bootstrap(Plugin):
                 self._handle_gateway_auth(payload, address)
             except Exception as exc:  # noqa: BLE001
                 self.logger.info(f"[dig] AuthInput 解析失败 {type(exc).__name__}: {exc}")
-            # 网关合成的 PlayerAuthInput 固定按 1.26（2169+）布局编码；当会话声明的是
-            # 1.26.30（1001）等旧协议时，BDS 传输层按声明协议解析会判定包体非法并直接断开。
-            # 旧协议会话里这包只用来驱动网关挖掘和移动，已经由 _handle_gateway_auth 消费，
-            # 不再交给 BDS 重复解码。2169+ 协议保持透传。
-            if protocol < 2168:
+            # 网关合成的 PlayerAuthInput 固定按 1.26（2169+）布局编码；只要会话声明的是
+            # 1.26.40（2168）或更旧协议，或者服务端本身低于 2169，BDS 传输层按自己的
+            # 协议解析这个包都会判定非法并直接断开（reason 90）。这些场景里这包只用来
+            # 驱动网关挖掘和移动，已经由 _handle_gateway_auth 消费，不再交给 BDS 解码。
+            # 只有 2169+ 客户端连 2169+ 服务端时才原样透传。
+            if protocol < 2169 or CODEC.server_protocol < 2169:
                 event.cancel()
                 self.stats.dropped_in += 1
                 self._traffic(protocol, packet_id, "PlayerAuthInputPacket", len(payload), "in-gateway-auth-drop")

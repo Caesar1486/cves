@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.10] - 2026-12-31
+
+### Fixed
+
+- 服务端协议低于 2168 时，网关合成的 `ResourcePackClientResponsePacket` 改写成旧布局（u8 状态 + u16 包数量），避免旧版 BDS 以协议错误断开。
+- 客户端协议为 2168（1.26.40）或服务端协议低于 2169 时，CVES 消费并取消网关合成的 1.26 布局 `PlayerAuthInputPacket`，不再交给 BDS 按会话协议重复解析导致 reason 90 断开。
+
+### Changed
+
+- 内置网关端口配置更灵活：`listen_port` 可改成任意可用 UDP 端口；`upstream_port = 0` 时自动读取服务端实际注册端口并写入 `plugins/cves/gateway/config.json`，服务端换成自定义 `server-port` 时无需再手动改插件配置。
+- 配置模板补全端口说明；多服务端测试改用非默认端口轮换，确认不依赖 19132 / 19140 固定端口。
+
 ## [1.4.9] - 2026-12-31
 
 ### Added

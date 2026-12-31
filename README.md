@@ -2,7 +2,7 @@
 
 CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.16.100–1.26.70（协议 419–2259）的客户端都可以经内置网关接入，插件按客户端协议逐包翻译；1.26.x 客户端也可以直连服务端端口。
 
-当前版本 1.4.9。1.16.100–1.26.70 共 57 个正式版本均已覆盖：56 版本矩阵在 Endstone 0.11.10 + BDS 1.26.45（协议 2193）上跑通，1.16.100（419）在同环境单独实测通过；此前版本在 Endstone 0.11.16 + BDS 1.26.65（协议 2225）完成基线验证，1.21.130 服务端也跑过 1.16.201–1.21.130 矩阵。插件按 `server.protocol_version` 配置源协议，不把某个服务端协议写死在登录和 StartGame 流程里。
+当前版本 1.4.10。1.16.100–1.26.70 共 57 个正式版本均已覆盖：56 版本矩阵在 Endstone 0.11.10 + BDS 1.26.45（协议 2193）上跑通，1.16.100（419）在同环境单独实测通过；此前版本在 Endstone 0.11.16 + BDS 1.26.65（协议 2225）完成基线验证，1.21.130 服务端也跑过 1.16.201–1.21.130 矩阵。插件按 `server.protocol_version` 配置源协议，不把某个服务端协议写死在登录和 StartGame 流程里。
 
 ## 支持的客户端
 
@@ -31,8 +31,8 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 ## 工作方式
 
 ```
-1.16.201 – 1.26.51 客户端 ──19140──> 内置 crossversion-raknet-gateway ──19132──> BDS + Endstone + CVES
-1.26.60 / 1.26.70 客户端 ─────────────────── 19132 ─────────────────────────> 同上
+1.16.100 – 1.26.51 客户端 ──listen_port──> 内置 crossversion-raknet-gateway ──server-port──> BDS + Endstone + CVES
+1.26.60 / 1.26.70 客户端 ─────────────────────── server-port ─────────────────────> 同上
 ```
 
 - 网关源码内嵌在 `cves/gateway_runtime/`（`proxy.js` + `package.json`），启用时复制到 `plugins/cves/gateway/` 并执行 `npm install`，不再依赖 GitHub Release 下载。
@@ -47,7 +47,7 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 | Endstone | 0.11.10 – 0.11.18（矩阵基线 0.11.10 + BDS 1.26.45；0.11.16 + BDS 1.26.65 做过基线；0.11.18 + BDS 1.26.71 做过加载） |
 | Node.js | 22+（内置网关用） |
 
-1.26.70/1.26.71 的 BDS 只提供 NetherNet 传输，插件逻辑能加载，但网关回连 19132 的 RakNet 链路需要服务端保持 RakNet（如 BDS 1.26.45 或 1.26.65，`transport=raknet`）。
+1.26.70/1.26.71 的 BDS 只提供 NetherNet 传输，插件逻辑能加载，但网关回连服务端端口的 RakNet 链路需要服务端保持 RakNet（如 BDS 1.26.45 或 1.26.65，`transport=raknet`）。
 
 ## 安装
 
@@ -55,7 +55,7 @@ CVES 是 Endstone 插件，把 BDS 服务端协议和客户端协议解耦：1.1
 python3 -m venv ~/esproj/.venv
 source ~/esproj/.venv/bin/activate
 pip install endstone==0.11.16
-pip install endstone_cves-1.4.9-py3-none-any.whl
+pip install endstone_cves-1.4.10-py3-none-any.whl
 endstone -s ~/server -y
 ```
 
@@ -85,13 +85,15 @@ log_unknown = true
 
 [gateway]
 auto_launch = true
-listen_port = 19140
-upstream_port = 0         # 0 = 服务端自身端口
+listen_port = 19140       # 可改成任意可用 UDP 端口
+upstream_port = 0         # 0 = 自动读取服务端实际端口并写入 gateway/config.json
 release = "v1.1.3"        # 仅内置 gateway_runtime 缺失时的下载兜底
 meta_url = ""
 ```
 
 修改后执行 `/cv reload` 或重启服务端。
+
+端口不固定：`listen_port` 可以改成任意可用 UDP 端口；`upstream_port = 0` 时插件读取 Endstone 实际 `server.port`，写入 `plugins/cves/gateway/config.json` 的 `upstream_port` 并拉起网关。服务端改 `server-port` 不需要同步改 `config.toml`。服务端端口为非默认值时，把 `server.properties` 的 `enable-lan-visibility=false` 设上可避免 BDS 额外占用 19132/19133。
 
 ## 命令
 

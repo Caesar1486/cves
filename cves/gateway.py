@@ -240,9 +240,10 @@ class GatewayLauncher:
         out.close()
         time.sleep(1.0)
         if self.proc.poll() is None:
+            upstream = self.cfg.gateway_upstream_port or self.upstream_port
             self.log(
                 f"网关已启动 pid={self.proc.pid}：旧客户端连 {self.cfg.gateway_listen_port}，"
-                f"上游 {self.upstream_port}"
+                f"上游 {upstream}"
             )
         else:
             tail = ""
